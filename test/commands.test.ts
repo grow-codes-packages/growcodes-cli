@@ -50,7 +50,9 @@ describe('help and usage', () => {
   it('--help exits 0; --version prints the version', async () => {
     expect((await cli(['--help'])).code).toBe(0);
     const v = await cli(['--version']);
-    expect(v.out.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+    // Bare semver on one line: harnesses compare it as is.
+    expect(v.out).toMatch(/^\d+\.\d+\.\d+\n$/);
+    expect((await cli(['-v'])).out).toBe(v.out);
   });
 
   it('shows command and group help', async () => {

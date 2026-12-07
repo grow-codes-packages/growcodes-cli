@@ -190,7 +190,7 @@ describe('update and doctor commands', () => {
     expect(await main(['update'], down.rt)).toBe(1);
   });
 
-  it('doctor reports checks and fails without login', async () => {
+  it('doctor --json reports versions, URLs, reachability and apps; a missing login is only a warning', async () => {
     const f = makeRuntime({
       env: {
         GROWCODES_API_URL: API,
@@ -201,10 +201,12 @@ describe('update and doctor commands', () => {
         route('GET', '/.well-known/oauth-authorization-server', () =>
           json({ issuer: API }),
         ),
-        route('GET', '/mcp', () => json({}, 401)),
+        route('GET', '/.well-known/oauth-protected-resource', () =>
+          json({ resource: 'https://mcp.test/mcp' }),
+        ),
       ],
     });
-    expect(await main(['doctor', '--json'], f.rt)).toBe(1);
+    expect(await main(['doctor', '--json'], f.rt)).toBe(0);
     const report = JSON.parse(f.stdout());
     const byName = Object.fromEntries(
       report.checks.map((c: { check: string; status: string }) => [
@@ -216,10 +218,158 @@ describe('update and doctor commands', () => {
       node: 'ok',
       'config dir': 'ok',
       'token store': 'warn',
-      login: 'fail',
+      login: 'warn',
       api: 'ok',
       mcp: 'ok',
       codex: 'warn',
+    });
+    expect(report).toMatchObject({
+      ok: true,
+      cliVersion: VERSION,
+      nodeVersion: process.versions.node,
+      config: {
+        apiUrl: API,
+        mcpUrl: 'https://mcp.test/mcp',
+        apiUrlSource: 'env',
+        mcpUrlSource: 'env',
+      },
+      reachability: {
+        api: {
+          url: `${API}/.well-known/oauth-authorization-server`,
+          status: 200,
+          ok: true,
+        },
+        mcp: {
+          url: 'https://mcp.test/.well-known/oauth-protected-resource',
+          status: 200,
+          ok: true,
+        },
+      },
+      loggedIn: false,
+    });
+    expect(report.apps.map((a: { client: string }) => a.client)).toEqual([
+      'claude',
+      'codex',
+      'antigravity',
+    ]);
+    expect(report.apps.every((a: { detected: boolean }) => !a.detected)).toBe(
+      true,
+    );
+  });
+
+  it('doctor falls back to the RFC 9728 metadata path, warns without metadata and fails when unreachable', async () => {
+    const suffixed = makeRuntime({
+      env: {
+        GROWCODES_API_URL: API,
+        GROWCODES_MCP_URL: 'https://mcp.test/mcp',
+      },
+      routes: [
+        route('GET', '/.well-known/oauth-authorization-server', () => json({})),
+        route('GET', '/.well-known/oauth-protected-resource/mcp', () =>
+          json({}),
+        ),
+      ],
+    });
+    await main(['doctor', '--json'], suffixed.rt);
+    expect(JSON.parse(suffixed.stdout()).reachability.mcp).toMatchObject({
+      url: 'https://mcp.test/.well-known/oauth-protected-resource/mcp',
+      ok: true,
+    });
+
+    const bare = makeRuntime({
+      env: {
+        GROWCODES_API_URL: API,
+        GROWCODES_MCP_URL: 'https://mcp.test/mcp',
+      },
+      routes: [
+        route('GET', '/.well-known/oauth-authorization-server', () => json({})),
+        route('GET', '/mcp', () => json({}, 401)),
+      ],
+    });
+    await main(['doctor', '--json'], bare.rt);
+    const warned = JSON.parse(bare.stdout());
+    expect(warned.reachability.mcp).toMatchObject({ status: 404, ok: false });
+    expect(
+      warned.checks.find((c: { check: string }) => c.check === 'mcp').status,
+    ).toBe('warn');
+
+    const down = makeRuntime({
+      env: {
+        GROWCODES_API_URL: API,
+        GROWCODES_MCP_URL: 'https://mcp.test/mcp',
+      },
+    });
+    down.rt.fetch = (async () => {
+      throw new Error('getaddrinfo ENOTFOUND');
+    }) as typeof fetch;
+    expect(await main(['doctor', '--json'], down.rt)).toBe(1);
+    const failed = JSON.parse(down.stdout());
+    expect(failed.ok).toBe(false);
+    expect(failed.reachability.api).toMatchObject({ status: null, ok: false });
+    expect(failed.reachability.mcp).toMatchObject({ status: null, ok: false });
+  });
+
+  it('doctor reports the installed skills version per detected app', async () => {
+    const f = makeRuntime({
+      env: {
+        GROWCODES_API_URL: API,
+        GROWCODES_MCP_URL: 'https://mcp.test/mcp',
+      },
+      packageRoot: path.join(here, '..'),
+      routes: [route('GET', /\/\.well-known\/oauth-/, () => json({}))],
+    });
+    const skill = (dir: string, version: string) => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'SKILL.md'),
+        `---\nname: grow-work-next-step\n---\n\n<!-- Grow Codes skills pack v${version}. Generated -->\n# Loop\n`,
+      );
+    };
+    skill(
+      path.join(f.home, '.codex', 'skills', 'grow-work-next-step'),
+      '1.0.0',
+    );
+    skill(
+      path.join(f.home, '.claude', 'skills', 'grow-work-next-step'),
+      '99.0.0',
+    );
+    fs.mkdirSync(path.join(f.home, '.gemini', 'antigravity'), {
+      recursive: true,
+    });
+    await main(['doctor', '--json'], f.rt);
+    const report = JSON.parse(f.stdout());
+    const pack = JSON.parse(
+      fs.readFileSync(path.join(here, '..', 'skills', 'manifest.json'), 'utf8'),
+    ).version;
+    expect(report.skillsPackVersion).toBe(pack);
+    const apps = Object.fromEntries(
+      report.apps.map((a: { client: string }) => [a.client, a]),
+    );
+    expect(apps.codex).toMatchObject({
+      detected: true,
+      skillsVersion: '1.0.0',
+      skillsUpToDate: false,
+    });
+    expect(apps.claude).toMatchObject({
+      detected: true,
+      skillsVersion: '99.0.0',
+      skillsUpToDate: true,
+    });
+    expect(apps.antigravity).toMatchObject({
+      detected: true,
+      skillsVersion: null,
+      skillsUpToDate: null,
+    });
+    const checks = Object.fromEntries(
+      report.checks.map((c: { check: string; status: string }) => [
+        c.check,
+        c.status,
+      ]),
+    );
+    expect(checks).toMatchObject({
+      'skills codex': 'warn',
+      'skills claude': 'ok',
+      'skills antigravity': 'warn',
     });
   });
 
@@ -235,7 +385,7 @@ describe('update and doctor commands', () => {
         route('GET', `${BASE}/harness/whoami`, () =>
           json({ access: { allowed: true } }),
         ),
-        route('GET', '/mcp', () => json({}, 401)),
+        route('GET', '/.well-known/oauth-protected-resource', () => json({})),
       ],
     });
     fs.mkdirSync(path.join(f.home, '.codex'), { recursive: true });

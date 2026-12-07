@@ -16,7 +16,7 @@ import {
   groupHelp,
   resolveCommand,
 } from './commands/index.js';
-import type { CommandContext } from './commands/types.js';
+import type { CommandContext, SettingSource } from './commands/types.js';
 import { ConfigStore } from './config-store.js';
 import { DEFAULT_API_URL, DEFAULT_MCP_URL, ENV } from './constants.js';
 import { CliError, EXIT_CODES, usageError } from './errors.js';
@@ -103,17 +103,20 @@ async function dispatch(argv: readonly string[], rt: Runtime): Promise<number> {
   const configDir = cliConfigDir(rt);
   const config = new ConfigStore(configDir);
   const saved = await config.load();
-  const apiUrl = normalizeApiUrl(
-    flagString(args.flags, 'api-url') ??
-      rt.env[ENV.apiUrl] ??
-      saved.apiUrl ??
-      DEFAULT_API_URL,
+  const api = resolveSetting(
+    flagString(args.flags, 'api-url'),
+    rt.env[ENV.apiUrl],
+    saved.apiUrl,
+    DEFAULT_API_URL,
   );
-  const mcpUrl =
-    flagString(args.flags, 'mcp-url') ??
-    rt.env[ENV.mcpUrl] ??
-    saved.mcpUrl ??
-    DEFAULT_MCP_URL;
+  const mcp = resolveSetting(
+    flagString(args.flags, 'mcp-url'),
+    rt.env[ENV.mcpUrl],
+    saved.mcpUrl,
+    DEFAULT_MCP_URL,
+  );
+  const apiUrl = normalizeApiUrl(api.value);
+  const mcpUrl = mcp.value;
   const tokens = new TokenStore(rt, configDir);
   const session = new AuthSession(rt, apiUrl, tokens, config);
   let client: ApiClient | null = null;
@@ -123,6 +126,7 @@ async function dispatch(argv: readonly string[], rt: Runtime): Promise<number> {
     out: createOutput(rt.io.stdout, rt.io.stderr, flagBool(args.flags, 'json')),
     apiUrl,
     mcpUrl,
+    urlSources: { apiUrl: api.source, mcpUrl: mcp.source },
     configDir,
     config,
     tokens,
@@ -144,4 +148,25 @@ async function dispatch(argv: readonly string[], rt: Runtime): Promise<number> {
   };
   const code = await command.run(ctx);
   return typeof code === 'number' ? code : EXIT_CODES.ok;
+}
+
+/**
+ * Picks a setting from the first place that has it: flag, environment,
+ * config.json, built-in default.
+ *
+ * @param flag - Command-line value.
+ * @param env - Environment value.
+ * @param saved - Value saved in config.json.
+ * @param fallback - Built-in default.
+ */
+export function resolveSetting(
+  flag: string | undefined,
+  env: string | undefined,
+  saved: string | undefined,
+  fallback: string,
+): { value: string; source: SettingSource } {
+  if (flag !== undefined) return { value: flag, source: 'flag' };
+  if (env) return { value: env, source: 'env' };
+  if (saved) return { value: saved, source: 'config' };
+  return { value: fallback, source: 'default' };
 }

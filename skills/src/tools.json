@@ -1,7 +1,11 @@
 {
   "$comment": "Snapshot of the public Grow MCP surface and the growcodes CLI commands that the skills may reference. cli maps a command to its subcommands: [] = no subcommands (positional arguments allowed), \"\" in the list = the bare command is valid too. schemaVersion must equal ../VERSION: the pack is released with the same version as the MCP tool schemas.",
-  "schemaVersion": "1.1.0",
+  "schemaVersion": "1.2.0",
   "tools": [
+    {
+      "name": "grow_prepare_harness",
+      "group": "account"
+    },
     {
       "name": "grow_whoami",
       "group": "account"
@@ -174,10 +178,16 @@
       "group": "workspace"
     }
   ],
-  "prompts": ["grow_work_next_step", "grow_project_overview"],
+  "prompts": [
+    "grow_prepare_harness",
+    "grow_work_next_step",
+    "grow_project_overview"
+  ],
   "resources": [
     "grow://projects/{id}/overview",
-    "grow://leases/{id}/instructions"
+    "grow://leases/{id}/instructions",
+    "grow://skills/index",
+    "grow://skills/{name}"
   ],
   "cli": {
     "login": [],
@@ -230,6 +240,7 @@
     ],
     "mcp": [],
     "connect": ["claude", "codex", "antigravity"],
+    "setup": [],
     "doctor": [],
     "update": []
   }

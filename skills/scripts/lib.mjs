@@ -18,6 +18,7 @@ export const PACK_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Skills the pack must contain, in display order. */
 export const REQUIRED_SKILLS = [
+  'grow-prepare-harness',
   'grow-project-basics',
   'grow-work-next-step',
   'grow-system-design',

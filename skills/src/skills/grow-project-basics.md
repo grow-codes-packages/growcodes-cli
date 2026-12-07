@@ -86,3 +86,4 @@ Read only what the task needs; lists can be large, so use filters and pagination
 | Database schema design nodes                             | `grow-database-design` |
 | Writing or fixing code in the sandbox or a stack service | `grow-implement-code`  |
 | Stack start/stop, services, logs, files on the stack VM  | `grow-stack-ops`       |
+| Install, update or set up the growcodes CLI and skills   | `grow-prepare-harness` |

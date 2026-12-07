@@ -562,3 +562,94 @@ describe('safety content', () => {
     assert.match(loop, /grow_fail_node/);
   });
 });
+
+describe('prepare-harness content', () => {
+  const prepare = source.skills.find(
+    (skill) => skill.name === 'grow-prepare-harness',
+  );
+  const loop = source.skills.find(
+    (skill) => skill.name === 'grow-work-next-step',
+  ).body;
+
+  it('exists, renders as an Antigravity workflow and calls grow_prepare_harness', () => {
+    assert.ok(prepare, 'grow-prepare-harness skill exists');
+    assert.equal(prepare.antigravity, 'workflow');
+    assert.match(prepare.description, /grow_prepare_harness/);
+    assert.match(prepare.body, /`grow_prepare_harness`/);
+    assert.ok(
+      existsSync(
+        join(PACK_ROOT, 'antigravity/.agent/workflows/grow-prepare-harness.md'),
+      ),
+    );
+  });
+
+  it('gives every install, update and verify command for macOS, Linux and Windows', () => {
+    for (const command of [
+      'curl -fsSL https://downloads.grow.codes/cli/install.sh | sh',
+      'irm https://downloads.grow.codes/cli/install.ps1 | iex',
+      'npm i -g @grow-codes/cli',
+      'npm i -g @grow-codes/cli@latest',
+      'node --version',
+      'growcodes --version',
+      'growcodes doctor --json',
+      'growcodes setup --api-url <apiUrl> --mcp-url <mcpUrl> --client <client> --dry-run',
+      'growcodes setup --api-url <apiUrl> --mcp-url <mcpUrl> --client <client> --yes',
+    ]) {
+      assert.ok(prepare.body.includes(`\`${command}\``), command);
+    }
+    for (const os of ['macOS', 'Linux', 'Windows'])
+      assert.ok(prepare.body.includes(os), os);
+  });
+
+  it('asks the user before installing or changing anything', () => {
+    assert.match(prepare.body, /without the user's yes/);
+    assert.match(prepare.body, /askUserFirst/);
+    assert.match(prepare.body, /## 3\. Ask the user/);
+    const ask = prepare.body.indexOf('## 3. Ask the user');
+    const commands = prepare.body.indexOf('## 4. Commands');
+    assert.ok(ask > 0 && ask < commands, 'asking comes before the commands');
+    assert.match(prepare.body, /Run them only after the user says yes/);
+    assert.match(prepare.body, /Never use `sudo`/);
+  });
+
+  it('covers every status and the troubleshooting cases', () => {
+    for (const status of [
+      'check',
+      'needs_node',
+      'needs_cli',
+      'needs_update',
+      'needs_setup',
+      'ready',
+      'ready_without_cli',
+    ])
+      assert.ok(prepare.body.includes(`\`${status}\``), status);
+    for (const topic of [
+      /PATH/,
+      /Node\.js 22/,
+      /HTTPS_PROXY/,
+      /Set-ExecutionPolicy/,
+      /sandbox/i,
+    ])
+      assert.match(prepare.body, topic);
+  });
+
+  it('continues with the MCP tools and grow://skills resources when the user says no', () => {
+    assert.match(prepare.body, /userDeclinedCli: true/);
+    assert.ok(prepare.body.includes('grow://skills/index'));
+    assert.ok(prepare.body.includes('grow://skills/<name>'));
+    assert.ok(
+      source.tools.resources.includes('grow://skills/{name}'),
+      'tools.json lists the skills resources',
+    );
+  });
+
+  it('is step 0 of the lease loop, once per session', () => {
+    const prepareAt = loop.indexOf('grow_prepare_harness');
+    assert.ok(prepareAt >= 0, 'work-next-step calls grow_prepare_harness');
+    assert.ok(prepareAt < loop.indexOf('grow_whoami'));
+    assert.match(loop, /0\. \*\*Prepare \(once per session\)\.\*\*/);
+    assert.match(loop, /\{\{skill:grow-prepare-harness\}\}/);
+    assert.ok(source.agentsSnippet.includes('grow_prepare_harness'));
+    assert.ok(source.tools.prompts.includes('grow_prepare_harness'));
+  });
+});

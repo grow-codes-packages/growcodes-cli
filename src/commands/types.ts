@@ -9,6 +9,9 @@ import type { Runtime } from '../runtime.js';
 import type { AuthSession } from '../session.js';
 import type { TokenStore } from '../token-store.js';
 
+/** Where a setting such as the API URL came from. */
+export type SettingSource = 'flag' | 'env' | 'config' | 'default';
+
 /** Everything a command handler receives. */
 export interface CommandContext {
   rt: Runtime;
@@ -16,6 +19,8 @@ export interface CommandContext {
   out: Output;
   apiUrl: string;
   mcpUrl: string;
+  /** Where `apiUrl` and `mcpUrl` came from. */
+  urlSources: { apiUrl: SettingSource; mcpUrl: SettingSource };
   configDir: string;
   config: ConfigStore;
   tokens: TokenStore;

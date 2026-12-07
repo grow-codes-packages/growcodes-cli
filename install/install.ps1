@@ -111,7 +111,7 @@ try {
   & (Join-Path $Prefix 'growcodes.cmd') --version | Out-Null
   if ($LASTEXITCODE -ne 0) { Fail 'installed binary does not run' }
   Write-Host "growcodes-install: installed growcodes $Version to $Prefix"
-  Write-Host 'growcodes-install: next: growcodes login; growcodes connect claude|codex|antigravity'
+  Write-Host 'growcodes-install: next: growcodes setup (connects Claude, Codex or Antigravity; add --dry-run to preview)'
 } finally {
   Remove-Item -Recurse -Force -LiteralPath $Tmp -ErrorAction SilentlyContinue
 }

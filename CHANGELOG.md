@@ -4,6 +4,31 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- `growcodes setup [--api-url] [--mcp-url] [--client claude|codex|antigravity|auto] [--mode remote|proxy] [--yes] [--dry-run] [--json]`:
+  saves the API and MCP URLs, connects each app (auto = every app whose config folder exists) with
+  its MCP entry and the skills pack, then runs `doctor`. It shows the plan and asks before applying;
+  without `--yes` and without a terminal it prints the plan and exits `2`.
+- `growcodes doctor --json` now reports `cliVersion`, `nodeVersion`, the configured API/MCP URLs and
+  where they came from, API and MCP reachability (OAuth metadata at
+  `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`) and the
+  installed skills version for each app; doctor warns when an app's skills are older than the
+  bundled pack.
+- Skills pack 1.2.0: new skill `grow-prepare-harness` (call `grow_prepare_harness` at the start of a
+  session, ask the user, install, update and set up the CLI per OS, troubleshooting, and how to go
+  on with the MCP tools and the `grow://skills/*` resources when the user says no).
+  `grow-work-next-step` and the Codex `AGENTS.md` block start every session with it.
+- Harness contract snapshot: the `grow_prepare_harness` MCP tool (43 tools), its input and result
+  types and `HARNESS_CLI_MINIMUM_VERSION` (`0.2.0`).
+
+### Changed
+
+- `growcodes doctor`: a missing CLI login is a warning, not a failure (your app's MCP connection
+  does not need it). The MCP check reads the server's protected resource metadata.
+
 ## [0.1.0] - 2026-12-07
 
 First public release.
@@ -29,4 +54,5 @@ First public release.
 - Checksum-verifying installers (`install.sh`, `install.ps1`) with a fallback to GitHub Releases.
 - Releases on npm (with provenance), GitHub Releases and `https://downloads.grow.codes/cli/`.
 
+[0.2.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.2.0
 [0.1.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.1.0
