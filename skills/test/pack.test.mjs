@@ -156,16 +156,27 @@ describe('generated layouts', () => {
 
 describe('formatting', () => {
   it('generated files are already Prettier-formatted, so lint-staged does not change them (when Prettier is installed)', (t) => {
-    const prettier = join(REPO_ROOT, 'node_modules/.bin/prettier');
+    // The JS entry point through node (node_modules/.bin/prettier is a shell shim on Windows).
+    const prettier = join(
+      REPO_ROOT,
+      'node_modules',
+      'prettier',
+      'bin',
+      'prettier.cjs',
+    );
     if (!existsSync(prettier))
       return t.skip('prettier not installed in the repository');
     const files = [...rendered.keys()]
       .filter((path) => /\.(md|json)$/.test(path))
       .map((path) => join(PACK_ROOT, path));
-    const result = spawnSync(prettier, ['--check', ...files], {
-      cwd: REPO_ROOT,
-      encoding: 'utf8',
-    });
+    const result = spawnSync(
+      process.execPath,
+      [prettier, '--check', ...files],
+      {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+      },
+    );
     assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
   });
 });

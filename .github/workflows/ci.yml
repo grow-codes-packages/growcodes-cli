@@ -85,7 +85,8 @@ jobs:
           node scripts/checksums.mjs "$rel/$version"
           echo "$version" > "$rel/latest.txt"
           # The package ships only what it needs.
-          tar -tzf "$rel/$version/grow-codes-cli-$version.tgz" > "$RUNNER_TEMP/contents.txt"
+          # (relative path: Git Bash tar on Windows reads "D:\..." as a remote host)
+          (cd "$rel/$version" && tar -tzf "grow-codes-cli-$version.tgz") > "$RUNNER_TEMP/contents.txt"
           for f in package/bin/growcodes.js package/dist/main.js package/skills/manifest.json package/LICENSE package/NOTICE; do
             grep -qx "$f" "$RUNNER_TEMP/contents.txt" || { echo "missing $f in the tarball" >&2; exit 1; }
           done
