@@ -1,0 +1,27 @@
+# Grow Codes for Claude
+
+Work on your Grow Codes projects from Claude Code: read and update the specification and features,
+run the AI steps of your project's workflows (System Design, database design, code) in Claude
+instead of on Grow's servers, operate the project stack and change code in the project sandbox or on
+a stack service, without SSH.
+
+## What it installs
+
+- The `{{mcpServerName}}` MCP server ({{mcpUrl}}). Claude asks you to sign in to Grow Codes with OAuth
+  the first time a tool is used; on the consent screen you choose the projects and scopes Claude may use.
+- Seven skills: `grow-project-basics`, `grow-work-next-step`, `grow-system-design`,
+  `grow-database-design`, `grow-implement-code`, `grow-stack-ops` and `grow-safety`.
+
+## Use
+
+Ask Claude to "work on the next step of my Grow project", or run `/grow-codes:grow-work-next-step`.
+Set the project's AI executor to **My harness** in User Panel (project, Connect your AI) so its
+workflow nodes wait for Claude.
+
+Claude never publishes your project: publishing stays in User Panel. Every call is recorded in your
+audit log (User Panel, Account, Audit log), and you can revoke the connection at any time.
+
+Requires a Grow Codes plan with Grow Connect and acceptance of the
+[Connected AI Harness Terms]({{termsUrl}}). Privacy policy: {{privacyPolicyUrl}}.
+
+Skills pack v{{version}}.

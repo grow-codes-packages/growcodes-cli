@@ -1,0 +1,223 @@
+# Release of @grow-codes/cli on a version tag (vX.Y.Z = "version" in package.json).
+#
+#   npm                  npm publish --provenance (organization secret NPM_TOKEN; skipped with a
+#                        warning when the secret is not available to this repository)
+#   GitHub Releases      tarball, SHA256SUMS, latest.txt, install.sh, install.ps1, Homebrew/Scoop
+#                        manifests
+#   downloads.grow.codes R2 bucket grow-codes-downloads: cli/<version>/... (immutable), then
+#                        cli/install.sh, cli/install.ps1, cli/latest.txt (5-minute cache). Needs the
+#                        repository secrets GROWCODES_DOWNLOADS_R2_ACCESS_KEY_ID /
+#                        GROWCODES_DOWNLOADS_R2_SECRET_ACCESS_KEY (an R2 token limited to "Workers R2
+#                        Storage Bucket Item Write" on that one bucket: key id = token id, secret =
+#                        SHA-256 of the token value) and the variable GROWCODES_DOWNLOADS_R2_ACCOUNT_ID;
+#                        skipped with a warning when they are missing.
+#
+# The test matrix of ci.yml runs on the tagged commit before it reaches main; this workflow re-runs
+# the Linux checks on the tag before publishing anything. Re-running it for the same tag is safe:
+# npm skips a version that is already published, the GitHub release is updated in place and the
+# downloads are overwritten with identical files.
+name: release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re-)release, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release ${{ inputs.tag || github.ref_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # GitHub release and its assets
+      id-token: write # npm provenance
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      DOWNLOAD_BASE: https://downloads.grow.codes/cli
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+      HAS_DOWNLOADS_R2: ${{ secrets.GROWCODES_DOWNLOADS_R2_ACCESS_KEY_ID != '' && secrets.GROWCODES_DOWNLOADS_R2_SECRET_ACCESS_KEY != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Version matches tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::invalid tag $TAG"; exit 1; }
+          version="$(node -p "require('./package.json').version")"
+          test "v$version" = "$TAG" || { echo "::error::tag $TAG != package.json version $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install, check, test, build
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check
+          npm test
+          npm run skills:check
+          npm run skills:test
+          npm run build
+          npm run smoke
+
+      - name: Pack, checksum and packaging manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/release"
+          mkdir -p "$out/$VERSION"
+          npm pack --ignore-scripts --pack-destination "$out/$VERSION"
+          node scripts/checksums.mjs "$out/$VERSION"
+          cp install/install.sh install/install.ps1 "$out/"
+          echo "$VERSION" > "$out/latest.txt"
+          node scripts/render-packaging.mjs "$out/$VERSION" "$VERSION" "$DOWNLOAD_BASE"
+          ls -lR "$out"
+
+      - name: Install test of the release tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          GROWCODES_DOWNLOAD_BASE="file://$GITHUB_WORKSPACE/release" GROWCODES_PREFIX="$RUNNER_TEMP/prefix" \
+            GROWCODES_BIN_DIR="$RUNNER_TEMP/bin" sh install/install.sh
+          node scripts/smoke.mjs "$RUNNER_TEMP/bin/growcodes"
+
+      # Signing (owner action): with an owner GPG key in GROWCODES_SIGNING_KEY, add a detached
+      # SHA256SUMS.asc here. Until then the release ships checksums and npm provenance only.
+
+      - name: Publish to npm
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_NPM_TOKEN" != "true" ]; then
+            echo "::warning title=npm publish skipped::NPM_TOKEN is not available to this repository; @grow-codes/cli@$VERSION was not published to npm."
+            exit 0
+          fi
+          if npm view "@grow-codes/cli@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::@grow-codes/cli@$VERSION is already on npm"
+            exit 0
+          fi
+          npm publish "release/$VERSION/grow-codes-cli-$VERSION.tgz" --provenance --access public
+          echo "::notice::published @grow-codes/cli@$VERSION to npm"
+
+      - name: GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          # The CHANGELOG section of this version, then install instructions.
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[[^]]+\]: / { next }
+            on { print }
+          ' CHANGELOG.md > "$notes"
+          cat >> "$notes" <<EOF
+
+          ## Install
+
+          \`\`\`sh
+          curl -fsSL https://downloads.grow.codes/cli/install.sh | sh      # Linux, macOS
+          irm https://downloads.grow.codes/cli/install.ps1 | iex           # Windows PowerShell
+          npm install -g @grow-codes/cli@$VERSION                          # npm
+          \`\`\`
+
+          Verify a download with \`sha256sum -c SHA256SUMS\`.
+          EOF
+          files=("release/$VERSION/grow-codes-cli-$VERSION.tgz" "release/$VERSION/SHA256SUMS"
+                 "release/$VERSION/packaging/growcodes.rb" "release/$VERSION/packaging/growcodes.json"
+                 release/latest.txt release/install.sh release/install.ps1)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "growcodes $VERSION" --notes-file "$notes"
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" --title "growcodes $VERSION" --notes-file "$notes" --verify-tag "${files[@]}"
+          fi
+
+      - name: Upload to downloads.grow.codes
+        shell: bash
+        working-directory: ${{ github.workspace }}/release
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.GROWCODES_DOWNLOADS_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.GROWCODES_DOWNLOADS_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # R2 rejects some of the newer default checksum headers of the AWS CLI.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ vars.GROWCODES_DOWNLOADS_R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.GROWCODES_DOWNLOADS_R2_BUCKET || 'grow-codes-downloads' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_DOWNLOADS_R2" != "true" ] || [ -z "$R2_ACCOUNT_ID" ]; then
+            echo "::warning title=downloads.grow.codes skipped::GROWCODES_DOWNLOADS_R2_* secrets or the GROWCODES_DOWNLOADS_R2_ACCOUNT_ID variable are missing; nothing was uploaded."
+            exit 0
+          fi
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          put() { # put <file> <key> <content-type> <cache-control>
+            local attempt
+            for attempt in 1 2 3 4 5; do
+              if aws s3api put-object --endpoint-url "$endpoint" --bucket "$R2_BUCKET" --key "$2" --body "$1" \
+                   --content-type "$3" --cache-control "$4" >/dev/null; then
+                echo "uploaded $2"; return 0
+              fi
+              sleep $((attempt * 2))
+            done
+            echo "::error::upload of $2 failed"; return 1
+          }
+          immutable='public, max-age=31536000, immutable'
+          short='public, max-age=300'
+          text='text/plain; charset=utf-8'
+          # Versioned files first, then the installers and latest.txt that point at them.
+          while IFS= read -r -d '' f; do
+            rel=${f#./}
+            case "$rel" in
+              *.tgz) type=application/gzip ;;
+              *.json) type='application/json; charset=utf-8' ;;
+              *) type=$text ;;
+            esac
+            put "$rel" "cli/$rel" "$type" "$immutable"
+          done < <(find "./$VERSION" -type f -print0 | sort -z)
+          put install.sh cli/install.sh "$text" "$short"
+          put install.ps1 cli/install.ps1 "$text" "$short"
+          put latest.txt cli/latest.txt "$text" "$short"
+
+          # Read back through the public host (cache-busting query; the edge may hold an older copy).
+          for f in "$VERSION/grow-codes-cli-$VERSION.tgz" "$VERSION/SHA256SUMS" install.sh install.ps1 latest.txt; do
+            want=$(sha256sum < "$f" | cut -d' ' -f1)
+            got=""
+            for _ in $(seq 1 12); do
+              got=$( (curl -sf "$DOWNLOAD_BASE/$f?v=$want" || true) | sha256sum | cut -d' ' -f1)
+              [ "$want" = "$got" ] && break
+              sleep 5
+            done
+            [ "$want" = "$got" ] || { echo "::error::$DOWNLOAD_BASE/$f does not serve the uploaded file"; exit 1; }
+            echo "verified $DOWNLOAD_BASE/$f"
+          done
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: growcodes-cli-${{ env.VERSION }}
+          path: release/

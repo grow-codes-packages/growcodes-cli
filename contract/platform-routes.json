@@ -1,0 +1,163 @@
+{
+  "$comment": "Platform API routes the growcodes CLI calls, as OpenAPI paths under basePath. Unit tests fail when the CLI calls a route that is not listed here (test/setup-routes.ts); scripts/check-openapi.mjs checks every route against the published Platform OpenAPI document. OAuth endpoints (basePath + /oauth/*) are described by the authorization server metadata, not by the OpenAPI document.",
+  "basePath": "/api/v1/platform",
+  "openapi": "https://api.staging.growcodes.dev/api/v1/platform/openapi.json",
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/harness/whoami"
+    },
+    {
+      "method": "POST",
+      "path": "/harness/sessions/heartbeat"
+    },
+    {
+      "method": "GET",
+      "path": "/projects"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/status"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/specification"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/specification"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/features"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/features/{featureId}"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/plan/{entity}"
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/{projectId}/branding/logo"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/stack"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/stack/start"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/stack/stop"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/services"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/services/{service}/restart"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/services/{service}/logs"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/workflows"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workflows/steps/{stepKey}/start"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/workflows/runs/{executionId}"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/harness/nodes"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/claim"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/instructions"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/heartbeat"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/submit"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/fail"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/release"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/tools/{toolName}"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workspace/sandbox"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/workspace/file"
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/{projectId}/workspace/file"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/workspace/file"
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/{projectId}/workspace/file"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/workspace/tree"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workspace/search"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workspace/exec"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workspace/git"
+    }
+  ]
+}

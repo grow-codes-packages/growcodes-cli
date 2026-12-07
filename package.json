@@ -1,0 +1,81 @@
+{
+  "name": "@grow-codes/cli",
+  "version": "0.1.0",
+  "description": "Grow Codes CLI: work on Grow Codes projects from your terminal and connect Claude, Codex or Antigravity to Grow Codes",
+  "keywords": [
+    "grow-codes",
+    "cli",
+    "mcp",
+    "claude",
+    "codex",
+    "antigravity",
+    "ai-agents"
+  ],
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Grow Codes <opensource@grow.codes>",
+  "homepage": "https://github.com/grow-codes-packages/growcodes-cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/grow-codes-packages/growcodes-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/grow-codes-packages/growcodes-cli/issues"
+  },
+  "bin": {
+    "growcodes": "bin/growcodes.js"
+  },
+  "main": "dist/main.js",
+  "files": [
+    "bin",
+    "dist",
+    "skills/README.md",
+    "skills/VERSION",
+    "skills/manifest.json",
+    "skills/claude",
+    "skills/codex",
+    "skills/antigravity",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/verify-skills.mjs",
+    "check": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "prettier --check .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "skills:build": "node skills/scripts/build.mjs",
+    "skills:check": "node skills/scripts/build.mjs --check",
+    "skills:test": "node --test \"skills/test/*.test.mjs\"",
+    "contract:openapi": "node scripts/check-openapi.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "checksums": "node scripts/checksums.mjs",
+    "prepack": "npm run build",
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.3",
+    "prettier": "^3.8.4"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "grow": {
+      "type": "http",
+      "url": "https://mcp.grow.codes/mcp"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+Grow Codes CLI (growcodes) and the Grow Codes skills pack
+Copyright 2026 Grow Codes <opensource@grow.codes>
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Source: https://github.com/grow-codes-packages/growcodes-cli
+
+-------------------------------------------------------------------------------
+No responsibility / disclaimer
+-------------------------------------------------------------------------------
+
+This software is provided "AS IS", WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+either express or implied. You are solely responsible for determining whether it
+is appropriate to use this software, including the actions an AI harness takes
+through it, and you assume all risks of doing so. See sections 7 and 8 of the
+Apache License, Version 2.0.
+
+-------------------------------------------------------------------------------
+Trademarks
+-------------------------------------------------------------------------------
+
+"Grow Codes" and the Grow Codes logo are trademarks of Grow Codes. Claude,
+Codex, Antigravity and other product names are the property of their
+respective owners and are used for identification only.
+
+-------------------------------------------------------------------------------
+Third-party attributions
+-------------------------------------------------------------------------------
+
+The CLI depends on third-party open-source packages from npm, each under its own
+licence (@modelcontextprotocol/sdk: MIT; zod: MIT; and their dependencies).
+`npm ls --all` lists them.
+
+CODE_OF_CONDUCT.md is adapted from the Contributor Covenant, version 2.1,
+https://www.contributor-covenant.org, licensed under CC BY 4.0.

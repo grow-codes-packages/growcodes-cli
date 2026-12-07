@@ -1,0 +1,19 @@
+# Weekly grouped dependency updates (npm and the pinned GitHub Actions).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: 'deps' }
+    groups:
+      npm:
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: 'ci' }
+    groups:
+      actions:
+        patterns: ['*']

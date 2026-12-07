@@ -1,0 +1,167 @@
+# CI for the growcodes CLI and the skills pack.
+#
+# test: type check, Prettier, vitest, skills pack drift check + tests, build, smoke test, then an
+#       install of the packed tarball through install.sh / install.ps1 (checksum verified, and a
+#       tampered tarball must be refused), on Linux x64/arm64, macOS arm64/x64 and Windows with
+#       Node.js 22 and 24. All runners are GitHub-hosted.
+# contract: the routes the CLI calls against the published Platform OpenAPI document. A network
+#       outage is reported as a warning, not a failure (scripts/check-openapi.mjs).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1' # weekly: catch Platform contract changes early
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04 # Linux x64
+          - ubuntu-24.04-arm # Linux arm64
+          - macos-15 # macOS arm64
+          - macos-15-intel # macOS x64
+          - windows-2025
+        node: ['22', '24']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Type check
+        run: npm run check
+
+      - name: Lint (Prettier)
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Skills pack is up to date
+        run: npm run skills:check
+
+      - name: Skills pack tests
+        run: npm run skills:test
+
+      - name: Build
+        run: npm run build
+
+      - name: Smoke test (local build)
+        run: npm run smoke
+
+      - name: Pack and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          rel="$RUNNER_TEMP/rel"
+          mkdir -p "$rel/$version"
+          npm pack --ignore-scripts --pack-destination "$rel/$version"
+          node scripts/checksums.mjs "$rel/$version"
+          echo "$version" > "$rel/latest.txt"
+          # The package ships only what it needs.
+          tar -tzf "$rel/$version/grow-codes-cli-$version.tgz" > "$RUNNER_TEMP/contents.txt"
+          for f in package/bin/growcodes.js package/dist/main.js package/skills/manifest.json package/LICENSE package/NOTICE; do
+            grep -qx "$f" "$RUNNER_TEMP/contents.txt" || { echo "missing $f in the tarball" >&2; exit 1; }
+          done
+          if grep -E '^package/(src|test|contract|scripts|skills/src|skills/scripts|skills/test)/' "$RUNNER_TEMP/contents.txt"; then
+            echo "the tarball contains sources or tests" >&2; exit 1
+          fi
+
+      - name: Install test (install.sh, checksum verified)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GROWCODES_DOWNLOAD_BASE="file://$RUNNER_TEMP/rel"
+          export GROWCODES_PREFIX="$RUNNER_TEMP/prefix" GROWCODES_BIN_DIR="$RUNNER_TEMP/bin"
+          sh install/install.sh
+          node scripts/smoke.mjs "$RUNNER_TEMP/bin/growcodes"
+          # A tampered tarball must be refused.
+          cp -r "$RUNNER_TEMP/rel" "$RUNNER_TEMP/bad"
+          echo tampered >> "$RUNNER_TEMP/bad/$(cat "$RUNNER_TEMP/rel/latest.txt")"/*.tgz
+          if GROWCODES_DOWNLOAD_BASE="file://$RUNNER_TEMP/bad" GROWCODES_PREFIX="$RUNNER_TEMP/p2" GROWCODES_BIN_DIR="$RUNNER_TEMP/b2" sh install/install.sh; then
+            echo "installer accepted a tampered tarball" >&2; exit 1
+          fi
+
+      - name: Install test (install.ps1, checksum verified)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $rel = (Join-Path $env:RUNNER_TEMP 'rel') -replace '\\', '/'
+          $env:GROWCODES_DOWNLOAD_BASE = "file:///$rel"
+          $env:GROWCODES_PREFIX = Join-Path $env:RUNNER_TEMP 'prefix'
+          ./install/install.ps1
+          node scripts/smoke.mjs (Join-Path $env:GROWCODES_PREFIX 'growcodes.cmd')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # A tampered tarball must be refused (the installer runs in a child shell: it calls exit).
+          Copy-Item -Recurse (Join-Path $env:RUNNER_TEMP 'rel') (Join-Path $env:RUNNER_TEMP 'bad')
+          $version = (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'rel/latest.txt')).Trim()
+          Add-Content -Path (Join-Path $env:RUNNER_TEMP "bad/$version/grow-codes-cli-$version.tgz") -Value 'tampered'
+          $bad = (Join-Path $env:RUNNER_TEMP 'bad') -replace '\\', '/'
+          $env:GROWCODES_DOWNLOAD_BASE = "file:///$bad"
+          $env:GROWCODES_PREFIX = Join-Path $env:RUNNER_TEMP 'p2'
+          pwsh -NoProfile -File ./install/install.ps1
+          if ($LASTEXITCODE -eq 0) { Write-Error 'installer accepted a tampered tarball'; exit 1 }
+          Write-Host "tampered tarball refused (exit $LASTEXITCODE)"
+          exit 0
+
+  installers:
+    name: installers (shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck install.sh
+        run: shellcheck --shell=sh install/install.sh
+      - name: PowerShell parses install.ps1
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./install/install.ps1), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          Write-Host 'install.ps1 parses'
+
+  contract:
+    name: contract (Platform OpenAPI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Routes the CLI calls exist in the published OpenAPI document
+        run: node scripts/check-openapi.mjs

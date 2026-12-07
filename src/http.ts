@@ -1,0 +1,324 @@
+/**
+ * Platform API HTTP client: bearer auth, client attribution headers, no
+ * credentialed redirects, structured error mapping.
+ */
+import { PLATFORM_API_BASE_PATH } from './constants.js';
+import { CliError, EXIT_CODES, usageError } from './errors.js';
+import { redactSecrets } from './redact.js';
+import { VERSION } from './version.js';
+import { HARNESS_CLIENT_HEADERS, HARNESS_ERROR_CODES } from './wire-types.js';
+
+/** Query values; undefined entries are dropped. */
+export type Query = Record<
+  string,
+  string | number | boolean | undefined | null
+>;
+
+/** Options of one request. */
+export interface RequestOptions {
+  query?: Query;
+  body?: unknown;
+  /** Request timeout (default 60 s). */
+  timeoutMs?: number;
+  /** Skip the Authorization header. */
+  anonymous?: boolean;
+}
+
+/** Supplies the bearer token and handles a 401 by refreshing once. */
+export interface TokenProvider {
+  /** Returns a valid access token or throws an auth error. */
+  getToken(): Promise<string>;
+  /** Called after a 401; returns a new token or null when no refresh is possible. */
+  refreshAfterUnauthorized(): Promise<string | null>;
+}
+
+/** Codes that mean harness access is blocked by policy (exit code 4). */
+const BLOCKED_CODES = new Set<string>([
+  HARNESS_ERROR_CODES.planRequired,
+  HARNESS_ERROR_CODES.termsRequired,
+  HARNESS_ERROR_CODES.harnessDisabled,
+  HARNESS_ERROR_CODES.sessionLimit,
+]);
+
+/** Friendly hints for policy errors. */
+const BLOCKED_HINTS: Record<string, string> = {
+  [HARNESS_ERROR_CODES.planRequired]:
+    'Your plan does not include AI harness access. Upgrade in User Panel → Billing.',
+  [HARNESS_ERROR_CODES.termsRequired]:
+    'Accept the Connected AI Harness Terms in User Panel → Account → Connected AI.',
+  [HARNESS_ERROR_CODES.harnessDisabled]:
+    'AI harness access is turned off for your account right now.',
+  [HARNESS_ERROR_CODES.sessionLimit]:
+    'Too many harness sessions are connected. Close one or revoke it in User Panel.',
+};
+
+/**
+ * Normalises an API origin: http(s), no credentials/query/fragment, and the
+ * `/api/v1/platform` suffix removed when a user pasted it.
+ *
+ * @param value - URL text.
+ */
+export function normalizeApiUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw usageError(`Invalid API URL: ${value}`);
+  }
+  if (
+    !['https:', 'http:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw usageError(
+      'API URL must be http(s) without credentials, query or fragment',
+    );
+  }
+  const local =
+    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+    url.hostname.endsWith('.localhost');
+  if (url.protocol === 'http:' && !local) {
+    throw usageError(
+      'API URL must use https (http is allowed only for localhost)',
+    );
+  }
+  return url
+    .toString()
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1\/platform$/, '');
+}
+
+/**
+ * Extracts `{code, message}` from the error bodies the Platform API, the
+ * harness endpoints (`{error:{code}}`) and OAuth (`{error, error_description}`)
+ * return.
+ *
+ * @param body - Parsed body (object or text).
+ * @param status - HTTP status.
+ */
+export function parseErrorBody(
+  body: unknown,
+  status: number,
+): { code: string; message: string } {
+  const fallback = {
+    code: `http_${status}`,
+    message: `Request failed with HTTP ${status}`,
+  };
+  if (!body || typeof body !== 'object') {
+    return typeof body === 'string' && body.trim()
+      ? { ...fallback, message: body.trim().slice(0, 500) }
+      : fallback;
+  }
+  const record = body as Record<string, unknown>;
+  const nested =
+    record.error && typeof record.error === 'object'
+      ? (record.error as Record<string, unknown>)
+      : null;
+  const code =
+    (typeof nested?.code === 'string' && nested.code) ||
+    (typeof record.code === 'string' && record.code) ||
+    (typeof record.error === 'string' && record.error) ||
+    fallback.code;
+  const rawMessage =
+    (typeof nested?.message === 'string' && nested.message) ||
+    (typeof record.error_description === 'string' &&
+      record.error_description) ||
+    (Array.isArray(record.message)
+      ? record.message.join('; ')
+      : typeof record.message === 'string'
+        ? record.message
+        : '') ||
+    fallback.message;
+  return { code, message: rawMessage };
+}
+
+/**
+ * Maps an HTTP failure to a CliError with the right exit code.
+ *
+ * @param status - HTTP status.
+ * @param body - Parsed body.
+ * @param retryAfter - Retry-After header.
+ */
+export function httpError(
+  status: number,
+  body: unknown,
+  retryAfter?: string | null,
+): CliError {
+  const { code, message } = parseErrorBody(body, status);
+  const safe = redactSecrets(message);
+  if (BLOCKED_CODES.has(code)) {
+    return new CliError(
+      `${safe}. ${BLOCKED_HINTS[code]}`,
+      code,
+      EXIT_CODES.blocked,
+      { status },
+    );
+  }
+  if (status === 401) {
+    return new CliError(
+      `${safe}. Run \`growcodes login\`.`,
+      code,
+      EXIT_CODES.auth,
+      { status },
+    );
+  }
+  if (status === 429) {
+    return new CliError(
+      `Rate limited${retryAfter ? `; retry after ${retryAfter} s` : ''}`,
+      code === `http_${status}` ? 'rate_limited' : code,
+      EXIT_CODES.remote,
+      { status },
+    );
+  }
+  const details =
+    body && typeof body === 'object' && 'errors' in (body as object)
+      ? (body as Record<string, unknown>).errors
+      : undefined;
+  return new CliError(safe, code, EXIT_CODES.remote, { status, details });
+}
+
+/**
+ * Parses a response body as JSON when possible, else text.
+ *
+ * @param response - Fetch response.
+ */
+export async function readBody(response: Response): Promise<unknown> {
+  if (response.status === 204) return null;
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Attribution headers the audit log uses.
+ *
+ * @param clientName - Client name (default `growcodes`).
+ */
+export function clientHeaders(
+  clientName = 'growcodes',
+): Record<string, string> {
+  return {
+    [HARNESS_CLIENT_HEADERS.clientKind]: 'cli',
+    [HARNESS_CLIENT_HEADERS.clientName]: clientName,
+    [HARNESS_CLIENT_HEADERS.clientVersion]: VERSION,
+    'user-agent': `growcodes/${VERSION}`,
+  };
+}
+
+/** Platform API client. */
+export class ApiClient {
+  /**
+   * @param apiUrl - Normalised API origin.
+   * @param fetchImpl - fetch implementation.
+   * @param tokens - Token provider.
+   */
+  constructor(
+    readonly apiUrl: string,
+    private readonly fetchImpl: typeof fetch,
+    private readonly tokens: TokenProvider,
+  ) {}
+
+  /**
+   * Builds an absolute Platform API URL.
+   *
+   * @param path - Path under `/api/v1/platform` (leading slash optional).
+   * @param query - Query parameters.
+   */
+  url(path: string, query?: Query): string {
+    const url = new URL(
+      `${this.apiUrl}${PLATFORM_API_BASE_PATH}/${path.replace(/^\/+/, '')}`,
+    );
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null)
+        url.searchParams.set(key, String(value));
+    }
+    return url.toString();
+  }
+
+  /**
+   * Sends one request; retries once after a 401 when the token can refresh.
+   *
+   * @param method - HTTP method.
+   * @param path - Path under `/api/v1/platform`.
+   * @param options - Query, body, timeout.
+   */
+  async request<T = unknown>(
+    method: string,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    let token = options.anonymous ? null : await this.tokens.getToken();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await this.send(method, path, options, token);
+      if (response.status === 401 && token && attempt === 0) {
+        const fresh = await this.tokens.refreshAfterUnauthorized();
+        if (fresh) {
+          await response.body?.cancel().catch(() => undefined);
+          token = fresh;
+          continue;
+        }
+      }
+      const body = await readBody(response);
+      if (response.status >= 300) {
+        throw httpError(
+          response.status,
+          body,
+          response.headers.get('retry-after'),
+        );
+      }
+      return body as T;
+    }
+    /* c8 ignore next */
+    throw new CliError('Unauthorized', 'not_authenticated', EXIT_CODES.auth);
+  }
+
+  /**
+   * Performs the HTTP call.
+   *
+   * @param method - HTTP method.
+   * @param path - API path.
+   * @param options - Request options.
+   * @param token - Bearer token or null.
+   */
+  private async send(
+    method: string,
+    path: string,
+    options: RequestOptions,
+    token: string | null,
+  ): Promise<Response> {
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      ...clientHeaders(),
+    };
+    if (token) headers.authorization = `Bearer ${token}`;
+    let body: string | undefined;
+    if (options.body !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(options.body);
+    }
+    try {
+      return await this.fetchImpl(this.url(path, options.query), {
+        method,
+        headers,
+        body,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
+      });
+    } catch (error) {
+      const name = (error as Error)?.name;
+      throw new CliError(
+        name === 'TimeoutError' || name === 'AbortError'
+          ? `Request to ${this.apiUrl} timed out`
+          : `Cannot reach ${this.apiUrl}: ${redactSecrets((error as Error)?.message ?? 'network error')}`,
+        'network_error',
+        EXIT_CODES.remote,
+      );
+    }
+  }
+}

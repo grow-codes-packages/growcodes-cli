@@ -1,0 +1,71 @@
+---
+trigger: model_decision
+description: "How to write and fix code for a Grow Codes project through the Grow workspace tools - read before writing, make exact edits, run the project's own checks and tests with grow_exec, use git safely, and report only what the evidence shows. Use when a claimed node's skillHint is grow-implement-code or the user asks to change a project's code in its sandbox or on a stack service."
+---
+
+<!-- Grow Codes skills pack v1.1.0. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+
+# Implement code in a Grow project
+
+Code lives in a **workspace**: the project's harness sandbox (`target: "sandbox"`) or a running stack
+service (`target: "service:<name>"`). You do not need SSH or a local checkout; the workspace tools act
+on the remote files. For a claimed node, the instructions give the task, the `workspace` and the
+checks (see the `/grow-work-next-step` workflow); for a direct user request, ask which service or sandbox
+when it is not obvious.
+
+The same operations exist in the CLI: `growcodes workspace get`, `growcodes workspace put`,
+`growcodes workspace patch`, `growcodes workspace exec` and `growcodes workspace git` for the sandbox,
+and the same `stack-vm` subcommands with a service name first for a stack service (for example
+`growcodes stack-vm exec <service> -- <command>`).
+
+## 1. Prepare
+
+- For a claimed node, pass `workspace.sandboxId` as `sandboxId` on every workspace tool call when it
+  is set: it is the run's own sandbox with the code the node works on. Otherwise call
+  `grow_sandbox_ensure` before using `sandbox` if it may not be running.
+- Orient: `grow_list_dir` (depth at most 5), `grow_search` for symbols and strings, `grow_read_file`
+  for the files you will touch and their neighbours. Learn the conventions (language, framework,
+  formatting, test layout, how config and secrets are read) before writing.
+- Read the related features, tickets and design when they matter: `grow_list_features`,
+  `grow_list_tickets`, `grow_get_system_design`, `grow_get_database_schema`.
+
+## 2. Change files
+
+- `grow_update_file` for edits to existing files: each `oldText` must match the current file exactly
+  and once; include enough surrounding lines to be unique.
+- `grow_write_file` for new files or full rewrites; pass `expectedSha256` of the version you read so
+  you never overwrite someone else's change.
+- `grow_delete_file` only with the user's approval (see the `grow-safety` rule).
+- Files are at most 2 MB per read or write. Keep changes focused on the task; do not reformat
+  unrelated code or touch files outside the task.
+- No secrets in code, config or tests: read them from the environment or the project's secret store.
+
+## 3. Check your work
+
+- Run the project's own checks with `grow_exec`: type check, lint, the tests you added or changed,
+  then the wider suite if it is cheap. Pass an explicit `cwd` and a `timeoutSeconds` (at most 600).
+- Look at `exitCode`; a returned call is not a passing check. Output is cut at 256 KB per stream
+  (`truncated: true`): rerun with a narrower command (`... 2>&1 | tail -n 200`, one test file) rather
+  than repeating the same one.
+- Wait for readiness with a bounded loop in one command, for example
+  `timeout 60s sh -c 'until curl -fsS http://127.0.0.1:PORT/health >/dev/null; do sleep 1; done'`,
+  instead of fixed sleeps. Send `grow_heartbeat_node` between long commands of a claimed lease.
+- Write tests for new behaviour (happy path, invalid input, permissions). Never delete, skip or weaken
+  a test to make it pass.
+
+## 4. Git
+
+- `grow_git` with `op: "status"` and `op: "diff"` to review your change before committing.
+- `op: "commit"` with a short message saying what changed and why.
+- `op: "push"` and `op: "pull"` only when the instructions or the user say so; ask before a push the
+  user did not request.
+
+## 5. Save and report
+
+When the instructions ask you to record progress or results (for example a build status update or a
+saved artifact), call the node tool they name through `grow_call_node_tool`, with arguments matching
+its `inputSchema`, before you submit. Do not record anything the evidence does not show.
+
+Summarise what changed (files, behaviour), the commands you ran with their exit codes, and anything
+left open. Claim success only with that evidence. For a claimed node, the submitted output follows
+`outputSchema`; put this summary where the schema asks for it.

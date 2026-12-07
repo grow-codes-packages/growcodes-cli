@@ -1,0 +1,236 @@
+{
+  "$comment": "Snapshot of the public Grow MCP surface and the growcodes CLI commands that the skills may reference. cli maps a command to its subcommands: [] = no subcommands (positional arguments allowed), \"\" in the list = the bare command is valid too. schemaVersion must equal ../VERSION: the pack is released with the same version as the MCP tool schemas.",
+  "schemaVersion": "1.1.0",
+  "tools": [
+    {
+      "name": "grow_whoami",
+      "group": "account"
+    },
+    {
+      "name": "grow_list_projects",
+      "group": "account"
+    },
+    {
+      "name": "grow_project_status",
+      "group": "project"
+    },
+    {
+      "name": "grow_get_specification",
+      "group": "project"
+    },
+    {
+      "name": "grow_update_specification",
+      "group": "project"
+    },
+    {
+      "name": "grow_list_features",
+      "group": "project"
+    },
+    {
+      "name": "grow_get_feature",
+      "group": "project"
+    },
+    {
+      "name": "grow_create_feature",
+      "group": "project"
+    },
+    {
+      "name": "grow_update_feature",
+      "group": "project"
+    },
+    {
+      "name": "grow_get_plan",
+      "group": "project"
+    },
+    {
+      "name": "grow_update_logo",
+      "group": "project"
+    },
+    {
+      "name": "grow_get_system_design",
+      "group": "project"
+    },
+    {
+      "name": "grow_get_database_schema",
+      "group": "project"
+    },
+    {
+      "name": "grow_list_tickets",
+      "group": "project"
+    },
+    {
+      "name": "grow_stack_status",
+      "group": "stack"
+    },
+    {
+      "name": "grow_stack_start",
+      "group": "stack"
+    },
+    {
+      "name": "grow_stack_stop",
+      "group": "stack",
+      "destructive": true
+    },
+    {
+      "name": "grow_list_services",
+      "group": "stack"
+    },
+    {
+      "name": "grow_service_logs",
+      "group": "stack"
+    },
+    {
+      "name": "grow_service_restart",
+      "group": "stack",
+      "destructive": true
+    },
+    {
+      "name": "grow_list_workflows",
+      "group": "workflows"
+    },
+    {
+      "name": "grow_start_step",
+      "group": "workflows"
+    },
+    {
+      "name": "grow_get_run",
+      "group": "workflows"
+    },
+    {
+      "name": "grow_list_claimable_nodes",
+      "group": "leases"
+    },
+    {
+      "name": "grow_claim_node",
+      "group": "leases"
+    },
+    {
+      "name": "grow_get_node_instructions",
+      "group": "leases"
+    },
+    {
+      "name": "grow_heartbeat_node",
+      "group": "leases"
+    },
+    {
+      "name": "grow_submit_node_output",
+      "group": "leases"
+    },
+    {
+      "name": "grow_fail_node",
+      "group": "leases"
+    },
+    {
+      "name": "grow_release_node",
+      "group": "leases"
+    },
+    {
+      "name": "grow_call_node_tool",
+      "group": "leases"
+    },
+    {
+      "name": "grow_sandbox_ensure",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_read_file",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_list_dir",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_search",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_write_file",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_update_file",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_delete_file",
+      "group": "workspace",
+      "destructive": true
+    },
+    {
+      "name": "grow_exec",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_git",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_stack_vm_update_service_file",
+      "group": "workspace"
+    },
+    {
+      "name": "grow_stack_vm_exec",
+      "group": "workspace"
+    }
+  ],
+  "prompts": ["grow_work_next_step", "grow_project_overview"],
+  "resources": [
+    "grow://projects/{id}/overview",
+    "grow://leases/{id}/instructions"
+  ],
+  "cli": {
+    "login": [],
+    "logout": [],
+    "whoami": [],
+    "use": [],
+    "projects": [],
+    "status": [],
+    "spec": ["get", "set"],
+    "features": ["", "get", "create", "update"],
+    "plan": [],
+    "logo": ["set"],
+    "stack": ["start", "stop", "status"],
+    "services": ["", "restart"],
+    "logs": [],
+    "workflow": [
+      "list",
+      "start",
+      "run",
+      "nodes",
+      "next",
+      "claim",
+      "instructions",
+      "heartbeat",
+      "call-tool",
+      "submit",
+      "fail",
+      "release"
+    ],
+    "workspace": [
+      "ensure",
+      "get",
+      "put",
+      "patch",
+      "rm",
+      "tree",
+      "search",
+      "exec",
+      "git"
+    ],
+    "stack-vm": [
+      "get",
+      "put",
+      "update-service-file",
+      "rm",
+      "tree",
+      "search",
+      "exec",
+      "git"
+    ],
+    "mcp": [],
+    "connect": ["claude", "codex", "antigravity"],
+    "doctor": [],
+    "update": []
+  }
+}

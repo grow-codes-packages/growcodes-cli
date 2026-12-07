@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "grow": {
+      "command": "growcodes",
+      "args": ["mcp"]
+    }
+  }
+}

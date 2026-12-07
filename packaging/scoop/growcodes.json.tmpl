@@ -1,0 +1,18 @@
+{
+  "version": "{{VERSION}}",
+  "description": "Grow Codes CLI: work on Grow Codes projects and connect Claude, Codex or Antigravity",
+  "homepage": "https://grow.codes",
+  "license": "Apache-2.0",
+  "depends": "nodejs-lts",
+  "url": "{{TARBALL_URL}}#/growcodes.tgz",
+  "hash": "{{SHA256}}",
+  "installer": {
+    "script": [
+      "npm install --global --prefix \"$dir\" --ignore-scripts --no-audit --no-fund \"$dir\\growcodes.tgz\"",
+      "Remove-Item \"$dir\\growcodes.tgz\""
+    ]
+  },
+  "bin": "growcodes.cmd",
+  "checkver": { "url": "{{DOWNLOAD_BASE}}/latest.txt", "regex": "([\\d.]+)" },
+  "autoupdate": { "url": "{{DOWNLOAD_BASE}}/$version/grow-codes-cli-$version.tgz#/growcodes.tgz" }
+}

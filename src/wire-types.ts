@@ -1,0 +1,206 @@
+/**
+ * Wire types of the Grow Codes harness contract that the CLI uses.
+ *
+ * `contract/harness.ts` is a vendored snapshot of the Platform's harness
+ * contract; `test/contract.test.ts` fails when these types drift from it, and
+ * `scripts/check-openapi.mjs` checks the routes against the live Platform
+ * OpenAPI document.
+ */
+
+/** Harness apps that Grow Codes documents and recognises. */
+export const HARNESS_CLIENT_KINDS = [
+  'claude',
+  'codex',
+  'antigravity',
+  'cli',
+  'other',
+] as const;
+
+/** One recognised harness client kind. */
+export type HarnessClientKind = (typeof HARNESS_CLIENT_KINDS)[number];
+
+/** Credential kinds accepted by the Platform API guard. */
+export type PlatformCredentialKind =
+  'api_key' | 'harness_oauth' | 'harness_personal';
+
+/** Token prefixes. Tokens are opaque and HMAC-hashed at rest. */
+export const HARNESS_TOKEN_PREFIXES = {
+  oauthAccess: 'grow_hat_',
+  oauthRefresh: 'grow_hrt_',
+  personal: 'grow_hpt_',
+} as const;
+
+/** Machine-readable reasons why harness access is refused. */
+export type HarnessAccessBlockedReason =
+  | 'kill_switch_global'
+  | 'kill_switch_user'
+  | 'terms_not_accepted'
+  | 'plan_required'
+  | 'session_limit';
+
+/** Error codes returned by harness endpoints (JSON `error.code`). */
+export const HARNESS_ERROR_CODES = {
+  planRequired: 'plan_required',
+  termsRequired: 'terms_required',
+  harnessDisabled: 'harness_disabled',
+  sessionLimit: 'harness_session_limit',
+  leaseNotClaimable: 'lease_not_claimable',
+  leaseNotHolder: 'lease_not_holder',
+  leaseExpired: 'lease_expired',
+  outputInvalid: 'node_output_invalid',
+  pathOutsideWorkspace: 'path_outside_workspace',
+  confirmationRequired: 'confirmation_required',
+  publishForbidden: 'publish_forbidden_for_credential',
+} as const;
+
+/** Headers the MCP server and CLI send so the audit log can attribute calls. */
+export const HARNESS_CLIENT_HEADERS = {
+  clientKind: 'x-grow-client-kind',
+  clientName: 'x-grow-client-name',
+  clientVersion: 'x-grow-client-version',
+  mcpTool: 'x-grow-mcp-tool',
+  mcpSession: 'x-grow-mcp-session',
+} as const;
+
+/** Plan limits for harness access (from billing feature `byo_harness`). */
+export interface HarnessEntitlement {
+  enabled: boolean;
+  planKey: string | null;
+  maxConcurrentSessions: number;
+  requestsPerMinute: number;
+  auditRetentionDays: number;
+  serverFallbackAllowed: boolean;
+  sandboxMinutesPerMonth: number | null;
+}
+
+/** Effective harness access for a user (policy = kill switch + terms + plan). */
+export interface HarnessAccessStatus {
+  allowed: boolean;
+  blockedReasons: HarnessAccessBlockedReason[];
+  termsVersion: string;
+  termsAcceptedVersion: string | null;
+  entitlement: HarnessEntitlement;
+}
+
+/** Body of `POST /api/v1/platform/harness/sessions/heartbeat`. */
+export interface HarnessHeartbeatRequest {
+  clientKind: HarnessClientKind;
+  clientName: string;
+  clientVersion?: string;
+  transport: 'mcp' | 'cli' | 'api';
+  projectId?: string;
+  mcpSessionId?: string;
+}
+
+/** Lease lifecycle. */
+export type HarnessLeaseStatus =
+  | 'claimable'
+  | 'claimed'
+  | 'accepted'
+  | 'expired'
+  | 'released'
+  | 'failed'
+  | 'cancelled'
+  | 'fell_back';
+
+/** Holder of a claimed lease. */
+export interface HarnessLeaseHolder {
+  userId: string;
+  credentialId: string;
+  harnessConnectionId: string | null;
+  clientKind: HarnessClientKind;
+  clientName: string;
+}
+
+/** One validation error of a submitted node output. */
+export interface HarnessOutputError {
+  path: string;
+  message: string;
+}
+
+/** A claimable unit of AI work (one AI Agent node, or one swarm sub-task). */
+export interface HarnessNodeLease {
+  leaseId: string;
+  projectId: string;
+  userId: string;
+  workflowExecutionId: string;
+  workflowId: string;
+  workflowName: string;
+  nodeId: string;
+  nodeLabel: string;
+  stepKey: string | null;
+  parentLeaseId: string | null;
+  status: HarnessLeaseStatus;
+  attempt: number;
+  holder: HarnessLeaseHolder | null;
+  claimedAt: string | null;
+  lastHeartbeatAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastErrors: HarnessOutputError[] | null;
+}
+
+/** Workspace a lease works in (sandbox of the run, or a stack VM service). */
+export type HarnessWorkspaceTarget = 'sandbox' | `service:${string}`;
+
+/** Everything a harness needs to do a node's work. */
+export interface HarnessNodeInstructions {
+  leaseId: string;
+  systemPrompt: string;
+  userPrompt: string;
+  inputs: Record<string, unknown>;
+  outputSchema: Record<string, unknown> | null;
+  allowedTools: string[];
+  /** Node tools callable through `POST .../harness/nodes/:leaseId/tools/:toolName`. */
+  nodeTools: HarnessNodeToolDefinition[];
+  workspace: {
+    target: HarnessWorkspaceTarget;
+    sandboxId: string | null;
+    rootPath: string;
+  };
+  postChecks: string[];
+  skillHint: string | null;
+}
+
+/** A node tool exposed to the lease holder through the node-tool bridge. */
+export interface HarnessNodeToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** Body of `POST .../harness/nodes/:leaseId/tools/:toolName`. */
+export interface HarnessNodeToolCallRequest {
+  arguments: Record<string, unknown>;
+}
+
+/** Result of a node-tool bridge call. */
+export interface HarnessNodeToolCallResult {
+  ok: boolean;
+  result: unknown;
+  error?: { code: string; message: string } | null;
+}
+
+/** Response of a claim. */
+export interface HarnessClaimResult {
+  lease: HarnessNodeLease;
+  heartbeatIntervalSeconds: number;
+}
+
+/** Response of a submit. */
+export interface HarnessSubmitResult {
+  accepted: boolean;
+  errors?: HarnessOutputError[];
+  nextLeaseId?: string | null;
+}
+
+/** Response of `POST .../workspace/exec`. */
+export interface WorkspaceExecResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  timedOut?: boolean;
+  durationMs: number;
+}

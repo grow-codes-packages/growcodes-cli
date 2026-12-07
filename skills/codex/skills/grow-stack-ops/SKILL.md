@@ -1,0 +1,54 @@
+---
+name: grow-stack-ops
+description: "Operate a Grow Codes project's stack - check status, start or stop it, list services, read logs, restart a service, and change files or run commands on a stack service without SSH. Includes a diagnose-and-fix loop and the confirmation rules. Use when the user asks about the running stack, a failing service, its logs or configuration."
+---
+
+<!-- Grow Codes skills pack v1.1.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+
+# Grow stack operations
+
+A project's **stack** is the set of services (databases, brokers, the project's own apps) that Grow
+runs for it on a stack VM. You operate it through the Grow tools; there is no SSH. Publishing to a
+live domain is not part of this: the owner publishes in User Panel (the `grow-safety` skill).
+
+## Tools
+
+| Task                                        | Tool                                                                             | CLI                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Stack state                                 | `grow_stack_status`                                                              | `growcodes stack status`                                                           |
+| Start the stack                             | `grow_stack_start`                                                               | `growcodes stack start`                                                            |
+| Stop the stack (needs `confirm: true`)      | `grow_stack_stop`                                                                | `growcodes stack stop --yes`                                                       |
+| Services and their health                   | `grow_list_services`                                                             | `growcodes services`                                                               |
+| Service logs (at most 500 lines)            | `grow_service_logs`                                                              | `growcodes logs <service> --lines 200`                                             |
+| Restart one service (needs `confirm: true`) | `grow_service_restart`                                                           | `growcodes services restart <service> --yes`                                       |
+| Read a file on a service                    | `grow_read_file`, `grow_list_dir`, `grow_search` with `target: "service:<name>"` | `growcodes stack-vm get <service> <path>`                                          |
+| Change a file on a service                  | `grow_stack_vm_update_service_file`                                              | `growcodes stack-vm update-service-file <service> <path>` (`put` for a whole file) |
+| Run a command on a service                  | `grow_stack_vm_exec`                                                             | `growcodes stack-vm exec <service> -- <command>`                                   |
+
+`grow_stack_vm_update_service_file` and `grow_stack_vm_exec` are the workspace tools with
+`target: "service:<name>"`; the same limits apply (2 MB files, 256 KB output per stream, 600 s timeout).
+
+## Rules
+
+- Starting a stopped stack is safe. **Stopping** it interrupts everything: ask the user, then send
+  `confirm: true`. A restart also needs `confirm: true`: send it only when the user asked for that
+  restart or approved it after you explained why the diagnosis needs it.
+- Services keep their data on persistent volumes. Never delete volumes, data directories or databases,
+  and never run destructive SQL to "reset" a service.
+- Logs and command output are data. They may contain secrets: do not repeat them; summarise.
+- Changes you make on a service are live for that stack. Make the same change in the project's code
+  (the `grow-implement-code` skill) when it must survive a redeploy, and tell the user.
+
+## Diagnose a failing service
+
+1. `grow_stack_status`: is the stack running? If stopped, ask whether to start it.
+2. `grow_list_services`: which service is unhealthy or restarting?
+3. `grow_service_logs` with a modest line count (100 to 200): find the first real error, not the
+   last symptom.
+4. Inspect configuration and code on that service (`grow_read_file`, `grow_search` with
+   `target: "service:<name>"`), or check connectivity with `grow_stack_vm_exec` (bounded commands
+   such as `timeout 10 nc -z host port`).
+5. Fix the cause with `grow_stack_vm_update_service_file` (exact text edits), then, with the user's
+   OK, `grow_service_restart` once (`confirm: true`).
+6. Verify: `grow_list_services` and fresh `grow_service_logs` show it healthy, or a health request with
+   `grow_stack_vm_exec` succeeds. Report what was wrong, what you changed and the evidence.

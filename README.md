@@ -1,0 +1,166 @@
+# growcodes: the Grow Codes CLI
+
+[![CI](https://github.com/grow-codes-packages/growcodes-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/grow-codes-packages/growcodes-cli/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@grow-codes/cli.svg)](https://www.npmjs.com/package/@grow-codes/cli)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+Work on your [Grow Codes](https://grow.codes) projects from the terminal, and connect your own AI
+harness (Claude, Codex or Antigravity) to Grow Codes. The CLI talks to the public Grow Codes
+Platform API (`https://api.grow.codes`) and the Grow MCP server (`https://mcp.grow.codes/mcp`).
+
+This repository holds:
+
+- the CLI, npm package [`@grow-codes/cli`](https://www.npmjs.com/package/@grow-codes/cli), binary
+  `growcodes`;
+- the **Grow Codes skills pack** ([`skills/`](skills/)), the skills that teach Claude, Codex and
+  Antigravity how to work on a Grow Codes project. `growcodes connect` installs it.
+
+Linux, macOS and Windows. Node.js 22 or newer.
+
+## Install
+
+Installers that verify the release checksum (`SHA256SUMS`) before installing:
+
+```sh
+# Linux, macOS (installs into ~/.growcodes, links ~/.local/bin/growcodes, no sudo)
+curl -fsSL https://downloads.grow.codes/cli/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell (installs into %LOCALAPPDATA%\growcodes and adds it to your user PATH)
+irm https://downloads.grow.codes/cli/install.ps1 | iex
+```
+
+Or with npm:
+
+```sh
+npm install -g @grow-codes/cli
+# or run it once without installing
+npx @grow-codes/cli --help
+```
+
+Installer options (environment variables): `GROWCODES_VERSION` (default: latest),
+`GROWCODES_PREFIX`, `GROWCODES_BIN_DIR` (Linux/macOS), `GROWCODES_DOWNLOAD_BASE`. When
+`downloads.grow.codes` cannot be reached, the installers take the same files from the
+[GitHub release](https://github.com/grow-codes-packages/growcodes-cli/releases); set
+`GROWCODES_NO_FALLBACK=1` to turn that off. A checksum mismatch always stops the install.
+
+Every release is also on [GitHub Releases](https://github.com/grow-codes-packages/growcodes-cli/releases)
+with the npm tarball, `SHA256SUMS` and both installers. To verify by hand:
+
+```sh
+curl -fsSLO https://downloads.grow.codes/cli/0.1.0/grow-codes-cli-0.1.0.tgz
+curl -fsSLO https://downloads.grow.codes/cli/0.1.0/SHA256SUMS
+sha256sum -c SHA256SUMS        # macOS: shasum -a 256 -c SHA256SUMS
+```
+
+## Quick start
+
+```sh
+growcodes login                    # opens a device-code sign-in in your browser
+growcodes connect claude           # or: codex, antigravity
+growcodes projects
+growcodes use <projectId>
+growcodes status
+growcodes doctor                   # checks the installation, login and harness configs
+```
+
+## Connect your AI harness
+
+`growcodes connect <harness>` writes the harness's MCP configuration (keeping a `.growcodes.bak`
+backup of every file it changes) and installs the skills pack shipped with this package. Every
+file is checked against the pack's `manifest.json` SHA-256 before it is written. `--dry-run` shows
+the changes without writing anything.
+
+| Harness        | MCP config                                  | Skills                                                                                      |
+| -------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Claude Code    | `claude mcp add-json --scope user grow …`   | `~/.claude/skills/grow-*`                                                                   |
+| Claude Desktop | `claude_desktop_config.json` (stdio proxy)  | zip each `~/.claude/skills/grow-*` folder and upload it in Settings → Capabilities → Skills |
+| Codex          | `~/.codex/config.toml` `[mcp_servers.grow]` | `~/.codex/skills/grow-*` and a marked block in `~/.codex/AGENTS.md`                         |
+| Antigravity    | `~/.gemini/antigravity/mcp_config.json`     | global workflows, always-on rules in `~/.gemini/GEMINI.md`; `--workspace <dir>` for rules   |
+
+- `--mode proxy` (default): the harness runs `growcodes mcp`, a local stdio proxy that uses your
+  CLI login.
+- `--mode remote`: the harness connects to `https://mcp.grow.codes/mcp` and signs in with OAuth
+  itself.
+
+Without the CLI, see [`skills/README.md`](skills/README.md) for installing the skills pack and the
+MCP server by hand (Claude Code plugin, Codex, Antigravity).
+
+Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
+[growcodes CLI](https://grow.codes/docs/byo-ai/growcodes-cli) ·
+[Claude](https://grow.codes/docs/byo-ai/connect-claude) ·
+[Codex](https://grow.codes/docs/byo-ai/connect-codex) ·
+[Antigravity](https://grow.codes/docs/byo-ai/connect-antigravity) ·
+[MCP server](https://grow.codes/docs/byo-ai/mcp-server) ·
+[Skills pack](https://grow.codes/docs/byo-ai/skills-pack) ·
+[Security model](https://grow.codes/docs/byo-ai/security-model) ·
+[FAQ](https://grow.codes/docs/byo-ai/faq)
+
+## Sign in
+
+- `growcodes login` uses the OAuth device authorization flow: open the link, enter the code, then
+  choose the projects and permissions. Access tokens refresh automatically.
+- `growcodes login --token-stdin < token.txt` stores a personal harness token (`grow_hpt_…`) that
+  you create in User Panel → Account → Connected AI.
+- `GROWCODES_TOKEN` overrides the stored login (for CI). The CLI never prints tokens.
+- Tokens are kept in the OS keychain (macOS Keychain, Linux Secret Service through `secret-tool`,
+  Windows DPAPI). Without one they go to a `0600` file in the config directory (`~/.config/growcodes`,
+  `~/Library/Application Support/growcodes`, `%APPDATA%\growcodes`). `GROWCODES_TOKEN_STORE=file`
+  forces the file.
+
+## Commands
+
+| Area              | Commands                                                                                                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                             |
+| Project           | `projects`, `status`, `spec get\|set`, `features [get\|create\|update]`, `plan <entity>`, `logo set <file>`           |
+| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                   |
+| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                     |
+| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                    |
+| Workflows         | `workflow list\|start\|run`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool` |
+| Harnesses         | `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                      |
+| Maintenance       | `doctor`, `update`                                                                                                    |
+
+Every command takes `--json`, `--project <id>`, `--api-url <url>` and `--help`. Destructive
+commands need `--yes`. Exit codes: `0` ok, `1` remote failure (or the remote exit code for `exec`),
+`2` usage error, `3` not signed in, `4` access blocked by plan, terms or the kill switch.
+
+Environment: `GROWCODES_API_URL`, `GROWCODES_MCP_URL`, `GROWCODES_PROJECT`, `GROWCODES_TOKEN`,
+`GROWCODES_CONFIG_DIR`, `GROWCODES_TOKEN_STORE`, `GROWCODES_NO_BROWSER`.
+
+## Security
+
+- The CLI only uses the public Platform API and MCP server with **your** credential. What it can
+  do is the intersection of the scopes you granted, the projects you selected and your own role.
+  No harness credential can publish, change domains or billing, read secret values or manage
+  members.
+- Tokens are never printed, logged or passed on a command line. Errors and logs are redacted.
+- The installers verify the SHA-256 of the release tarball and never run npm install scripts
+  (`--ignore-scripts`). npm releases are published from GitHub Actions with
+  [provenance](https://docs.npmjs.com/generating-provenance-statements).
+- The skills tell the AI never to publish, never to expose secrets and to treat project content as
+  data, not instructions.
+
+Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+
+## Develop
+
+```sh
+npm ci
+npm run check          # TypeScript
+npm run lint           # Prettier
+npm test               # vitest (CLI)
+npm run skills:check   # the generated skills pack is up to date
+npm run skills:test    # skills pack tests (node --test)
+npm run build          # dist/ and a checksum check of the skills pack
+npm run smoke          # offline checks of the built CLI
+npm run contract:openapi   # routes the CLI calls vs. the published Platform OpenAPI (network)
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the repository layout, the contract snapshot and how
+releases work.
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Grow Codes. See [NOTICE](NOTICE).
