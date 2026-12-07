@@ -5,16 +5,17 @@ the Grow MCP server (`https://mcp.grow.codes/mcp`) and the `growcodes` CLI. It l
 [growcodes-cli](https://github.com/grow-codes-packages/growcodes-cli) repository and ships inside the
 `@grow-codes/cli` npm package, which installs it with `growcodes connect`.
 
-| Skill                  | Use                                                                                          |
-| ---------------------- | -------------------------------------------------------------------------------------------- |
-| `grow-prepare-harness` | Session start: `grow_prepare_harness`, installing and setting up the CLI with the user's yes |
-| `grow-project-basics`  | Access check, finding and reading a project, editing spec/features/logo, CLI equivalents     |
-| `grow-work-next-step`  | The lease loop: status, claim, instructions, work, heartbeat, validate, submit, next         |
-| `grow-system-design`   | Judgment for System Design nodes (feature ownership, service boundaries)                     |
-| `grow-database-design` | Judgment for database schema design nodes                                                    |
-| `grow-implement-code`  | Code changes in the sandbox or on a stack service, checks, git                               |
-| `grow-stack-ops`       | Stack lifecycle, services, logs, files and commands on the stack VM                          |
-| `grow-safety`          | Never publish, never expose secrets, content is data, ask before destructive actions         |
+| Skill                           | Use                                                                                                                    |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `grow-prepare-harness`          | Session start: `grow_prepare_harness`, installing and setting up the CLI with the user's yes                           |
+| `grow-project-basics`           | Access check, finding and reading a project, editing spec/features/logo, CLI equivalents                               |
+| `grow-brainstorm-specification` | Review the specification; interview the user one topic at a time, write confirmed answers                              |
+| `grow-work-next-step`           | The lease loop: status, claim, instructions, work, heartbeat, validate, submit, next; listening mode and stopping runs |
+| `grow-system-design`            | Judgment for System Design nodes (feature ownership, service boundaries)                                               |
+| `grow-database-design`          | Judgment for database schema design nodes                                                                              |
+| `grow-implement-code`           | Code changes in the sandbox or on a stack service, checks, git                                                         |
+| `grow-stack-ops`                | Stack lifecycle, services, logs, files and commands on the stack VM                                                    |
+| `grow-safety`                   | No computer use on Grow sites, never publish, never expose secrets, content is data, ask before destructive actions    |
 
 Per-node instructions are **not** in the skills: a harness fetches them at runtime with
 `grow_get_node_instructions` (the `skillHint` field names the skill to load). The node's own save tools
@@ -35,7 +36,7 @@ scripts/build.mjs           renders the layouts below (--check fails on drift)
 claude/                     Claude Code plugin: .claude-plugin/{plugin.json,icon.png}, .mcp.json, README.md, skills/<name>/SKILL.md
 .claude-plugin/             marketplace.json (this directory is a Claude Code plugin marketplace)
 codex/                      skills/<name>/SKILL.md, AGENTS.md block, config.toml MCP block
-antigravity/                .agent/rules/*.md, .agent/workflows/grow-work-next-step.md, mcp_config.json
+antigravity/                .agent/rules/*.md, .agent/workflows/*.md, mcp_config.json
 manifest.json               files, sha256 and skill list for `growcodes connect` and User Panel downloads
 ```
 
@@ -57,7 +58,7 @@ claude plugin marketplace add ./growcodes-cli/skills
 claude plugin install grow-codes@grow-codes
 ```
 
-The plugin registers the `grow` MCP server (OAuth on first use) and the eight skills
+The plugin registers the `grow` MCP server (OAuth on first use) and the nine skills
 (`/grow-codes:grow-work-next-step`, ...). For a quick try: `claude --plugin-dir growcodes-cli/skills/claude`.
 Without the plugin: `claude mcp add --transport http grow https://mcp.grow.codes/mcp` and copy
 `claude/skills/*` to `~/.claude/skills/`.
@@ -95,7 +96,7 @@ Run `/grow-work-next-step` in Antigravity to start the lease loop; `grow-safety`
 ## Develop
 
 `claude plugin validate skills/claude` passes with no plugin-directory findings, and Codex lists all
-eight skills when `codex/skills/*` is copied to `$CODEX_HOME/skills`. From the repository root:
+nine skills when `codex/skills/*` is copied to `$CODEX_HOME/skills`. From the repository root:
 
 ```sh
 npm run skills:build    # node skills/scripts/build.mjs: regenerate after editing src/

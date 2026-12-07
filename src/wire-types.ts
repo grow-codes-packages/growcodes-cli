@@ -195,6 +195,79 @@ export interface HarnessSubmitResult {
   nextLeaseId?: string | null;
 }
 
+/** Which runs `GET .../workflows/runs` returns. */
+export type HarnessRunListStatus = 'active' | 'recent';
+
+/** One root workflow run of a project. */
+export interface HarnessRunSummary {
+  executionId: string;
+  workflowId: string;
+  workflowName: string;
+  stepKey: string | null;
+  status: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  parentExecutionId: string | null;
+  waitingForHarness: boolean;
+  claimableLeases: number;
+}
+
+/** Response of `GET .../workflows/runs`. */
+export interface HarnessRunList {
+  runs: HarnessRunSummary[];
+}
+
+/** Body of `POST .../workflows/runs/:executionId/stop`. */
+export interface HarnessStopRunRequest {
+  confirm: true;
+  reason?: string;
+}
+
+/** Response of a stop. */
+export interface HarnessStopRunResult {
+  executionId: string;
+  status: string;
+}
+
+/** Long-poll limits of `GET .../harness/nodes/wait` (seconds). */
+export const HARNESS_WAIT_TIMEOUT_SECONDS = {
+  min: 1,
+  max: 55,
+  default: 50,
+} as const;
+
+/** Response of `GET .../harness/nodes/wait`. */
+export interface HarnessWaitForWorkResult {
+  leases: HarnessNodeLease[];
+  timedOut: boolean;
+  activeRuns: number;
+  waitingForHarness: number;
+}
+
+/** How complete a project specification is. */
+export type SpecificationReviewLevel = 'empty' | 'thin' | 'ok' | 'rich';
+
+/** One missing or weak topic of a specification. */
+export interface SpecificationReviewGap {
+  topic: string;
+  why: string;
+}
+
+/** Response of `GET .../specification/review`. */
+export interface SpecificationReview {
+  completeness: number;
+  level: SpecificationReviewLevel;
+  gaps: SpecificationReviewGap[];
+  questions: string[];
+  counts: {
+    domains: number;
+    facts: number;
+    features: number;
+    summaryChars: number;
+  };
+  describeDone: boolean;
+}
+
 /** Response of `POST .../workspace/exec`. */
 export interface WorkspaceExecResult {
   exitCode: number | null;

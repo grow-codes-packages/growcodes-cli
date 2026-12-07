@@ -16,6 +16,7 @@ import {
   requireArg,
   seg,
 } from './helpers.js';
+import type { SpecificationReview } from '../wire-types.js';
 import type { CommandContext, CommandDef } from './types.js';
 
 /** Allowed logo types by file extension. */
@@ -295,6 +296,40 @@ const FEATURE_FLAGS: FlagSpec = {
   },
 };
 
+/**
+ * Renders a specification review.
+ *
+ * @param value - Review.
+ */
+export function renderSpecificationReview(value: unknown): string {
+  const review = (value ?? {}) as Partial<SpecificationReview>;
+  const counts = review.counts;
+  const lines = [
+    `Specification: ${review.level ?? '-'} (${review.completeness ?? '-'}/100)`,
+  ];
+  if (counts)
+    lines.push(
+      `Domains ${counts.domains}, facts ${counts.facts}, features ${counts.features}, summary ${counts.summaryChars} characters`,
+    );
+  lines.push(`Describe phase: ${review.describeDone ? 'done' : 'not done'}`);
+  const gaps = review.gaps ?? [];
+  if (gaps.length) {
+    lines.push('', 'Missing or thin:');
+    for (const gap of gaps) lines.push(`- ${gap.topic}: ${gap.why}`);
+  }
+  const questions = review.questions ?? [];
+  if (questions.length) {
+    lines.push('', 'Questions to answer:');
+    for (const question of questions) lines.push(`- ${question}`);
+  }
+  if (review.level === 'empty' || review.level === 'thin')
+    lines.push(
+      '',
+      'Brainstorm the answers with your AI app (skill grow-brainstorm-specification), or edit with `growcodes spec set`.',
+    );
+  return lines.join('\n');
+}
+
 /** Project commands. */
 export const projectCommands: CommandDef[] = [
   {
@@ -341,6 +376,26 @@ export const projectCommands: CommandDef[] = [
           .api()
           .request('GET', `${await projectPath(ctx)}/specification`),
         renderSpecification,
+      );
+    },
+  },
+  {
+    path: ['spec', 'review'],
+    summary:
+      'Check how complete the specification is: score, missing topics and questions to ask',
+    usage: 'spec review [--project <id>]',
+    details:
+      'A deterministic check (no AI). When the level is empty or thin, brainstorm the missing topics with\n' +
+      'your AI app (skill grow-brainstorm-specification) or edit the specification with `growcodes spec set`.',
+    async run(ctx) {
+      ctx.out.result(
+        await ctx
+          .api()
+          .request<SpecificationReview>(
+            'GET',
+            `${await projectPath(ctx)}/specification/review`,
+          ),
+        renderSpecificationReview,
       );
     },
   },

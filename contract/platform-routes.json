@@ -1,5 +1,5 @@
 {
-  "$comment": "Platform API routes the growcodes CLI calls, as OpenAPI paths under basePath. Unit tests fail when the CLI calls a route that is not listed here (test/setup-routes.ts); scripts/check-openapi.mjs checks every route against the published Platform OpenAPI document. OAuth endpoints (basePath + /oauth/*) are described by the authorization server metadata, not by the OpenAPI document.",
+  "$comment": "Platform API routes the growcodes CLI calls, as OpenAPI paths under basePath. Unit tests fail when the CLI calls a route that is not listed here (test/setup-routes.ts); scripts/check-openapi.mjs checks every route against the published Platform OpenAPI document. OAuth endpoints (basePath + /oauth/*) are described by the authorization server metadata, not by the OpenAPI document. pendingRoutes lists routes the CLI already calls but the Platform has not published to the checked environment yet: check-openapi reports them as warnings until they appear, then asks for them to be removed from pendingRoutes.",
   "basePath": "/api/v1/platform",
   "openapi": "https://api.staging.growcodes.dev/api/v1/platform/openapi.json",
   "routes": [
@@ -158,6 +158,40 @@
     {
       "method": "POST",
       "path": "/projects/{projectId}/workspace/git"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/workflows/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workflows/runs/{executionId}/stop"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/harness/nodes/wait"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/specification/review"
+    }
+  ],
+  "pendingRoutes": [
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/workflows/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/workflows/runs/{executionId}/stop"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/harness/nodes/wait"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/specification/review"
     }
   ]
 }

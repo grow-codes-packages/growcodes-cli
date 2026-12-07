@@ -459,7 +459,8 @@ describe('names match the contract and the CLI', () => {
   });
 
   it('confirm-gated CLI commands always carry --yes (the CLI refuses them without it)', () => {
-    const gated = /`growcodes (stack stop|services restart)\b[^`]*`/g;
+    const gated =
+      /`growcodes (stack stop|services restart|workflow stop)\b[^`]*`/g;
     const offenders = [];
     for (const skill of source.skills) {
       for (const match of skill.body.matchAll(gated)) {
@@ -651,5 +652,180 @@ describe('prepare-harness content', () => {
     assert.match(loop, /\{\{skill:grow-prepare-harness\}\}/);
     assert.ok(source.agentsSnippet.includes('grow_prepare_harness'));
     assert.ok(source.tools.prompts.includes('grow_prepare_harness'));
+  });
+});
+
+/**
+ * Collapses whitespace so wrapped Markdown lines compare as one sentence.
+ * @param {string} text - Text.
+ * @returns {string} Text with single spaces.
+ */
+function flat(text) {
+  return text.replace(/\s+/g, ' ');
+}
+
+/** The hard rule against driving Grow websites, as every layout states it. */
+const NO_COMPUTER_USE =
+  /never use computer use, screen control or browser automation on the Grow User Panel or any Grow website/i;
+
+describe('harness v1.3: runs, listening, specification review', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+  const NEW_TOOLS = [
+    'grow_list_runs',
+    'grow_stop_run',
+    'grow_wait_for_work',
+    'grow_review_specification',
+  ];
+
+  it('the four new tools are in the snapshot and referenced by the skills; grow_stop_run is destructive', () => {
+    const tools = new Map(source.tools.tools.map((tool) => [tool.name, tool]));
+    const allText = source.skills.map((entry) => entry.body).join('\n');
+    for (const name of NEW_TOOLS) {
+      assert.ok(tools.has(name), name);
+      assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
+    }
+    assert.equal(tools.get('grow_stop_run').destructive, true);
+    assert.equal(source.tools.tools.length, 47);
+    for (const sub of ['runs', 'stop', 'wait'])
+      assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
+    assert.ok(source.tools.cli.spec.includes('review'));
+  });
+
+  it('grow-safety states the no-computer-use rule first and lists the panel-only actions', () => {
+    const safety = skill('grow-safety');
+    const body = flat(safety.body);
+    assert.match(body, NO_COMPUTER_USE);
+    assert.match(safety.description, /computer use/);
+    const rule = body.indexOf('## 1. Never control the Grow User Panel');
+    assert.ok(rule >= 0 && rule < body.indexOf('Never publish'));
+    for (const action of [
+      /approvals/,
+      /billing/,
+      /publishing/,
+      /Describe/,
+      /Ask the user/,
+    ])
+      assert.match(body, action);
+  });
+
+  it('the no-computer-use rule is in every generated layout', () => {
+    for (const path of [
+      'claude/skills/grow-safety/SKILL.md',
+      'codex/skills/grow-safety/SKILL.md',
+      'antigravity/.agent/rules/grow-safety.md',
+      'codex/AGENTS.md',
+    ])
+      assert.match(flat(readPack(path)), NO_COMPUTER_USE, path);
+    assert.match(
+      flat(readPack('claude/README.md')),
+      /never controls User Panel or any Grow website/,
+    );
+    for (const harness of ['claude', 'codex'])
+      assert.match(
+        flat(readPack(`${harness}/skills/grow-prepare-harness/SKILL.md`)),
+        NO_COMPUTER_USE,
+      );
+    assert.match(
+      flat(readPack('antigravity/.agent/workflows/grow-prepare-harness.md')),
+      NO_COMPUTER_USE,
+    );
+  });
+
+  it('grow-work-next-step has listening mode with its limits and stopping', () => {
+    const body = flat(skill('grow-work-next-step').body);
+    assert.match(body, /## Listening mode/);
+    assert.match(body, /`grow_wait_for_work`/);
+    assert.match(body, /growcodes workflow wait --loop/);
+    assert.match(
+      body,
+      /\*\*10 empty waits in a row\*\*, ask the user whether to keep listening/,
+    );
+    assert.match(body, /Stop as soon as the user says stop/);
+    assert.match(body, /never poll faster/);
+    assert.match(body, /One wait at a time/);
+    const listen = body.indexOf('## Listening mode');
+    const wait = body.indexOf('`grow_wait_for_work`', listen);
+    const claim = body.indexOf('claim', wait);
+    const submit = body.indexOf('submit', claim);
+    assert.ok(wait > listen && claim > wait && submit > claim);
+    assert.match(body, /## Stopping a run/);
+    const runs = body.indexOf('`grow_list_runs`');
+    const stop = body.indexOf('`grow_stop_run`');
+    assert.ok(runs >= 0 && stop > runs, 'list the runs before stopping one');
+    assert.match(
+      body,
+      /After their yes, `grow_stop_run` with .*`confirm: true`/,
+    );
+    assert.match(
+      body,
+      /growcodes workflow stop <executionId> --reason <text> --yes/,
+    );
+  });
+
+  it('grow-brainstorm-specification interviews, confirms, writes and reviews again', () => {
+    const brainstorm = skill('grow-brainstorm-specification');
+    assert.ok(brainstorm, 'skill exists');
+    assert.equal(brainstorm.antigravity, 'workflow');
+    assert.match(brainstorm.description, /grow_review_specification/);
+    for (const harness of ['claude', 'codex']) {
+      const { data } = parseFrontmatter(
+        readPack(`${harness}/skills/grow-brainstorm-specification/SKILL.md`),
+      );
+      assert.equal(data.name, 'grow-brainstorm-specification');
+      assert.ok(data.description.length <= MAX_DESCRIPTION_CHARS);
+    }
+    assert.ok(
+      existsSync(
+        join(
+          PACK_ROOT,
+          'antigravity/.agent/workflows/grow-brainstorm-specification.md',
+        ),
+      ),
+    );
+    const body = flat(brainstorm.body);
+    for (const topic of [
+      'Problem and audience',
+      'Core features',
+      'User roles',
+      'Data and integrations',
+      'Platforms',
+      'Monetization',
+      'Constraints (compliance, region, scale)',
+      'Success metrics',
+    ])
+      assert.ok(body.includes(topic), topic);
+    for (const level of ['empty', 'thin', 'ok', 'rich'])
+      assert.ok(body.includes(`\`${level}\``), level);
+    assert.match(body, /Ask \*\*one\*\* short question/);
+    assert.match(body, /options or examples/);
+    assert.match(body, /Is this right\?/);
+    const review = body.indexOf('`grow_review_specification`');
+    const confirmed = body.indexOf('Only after the user confirmed');
+    const write = body.indexOf('`grow_update_specification`');
+    const feature = body.indexOf('`grow_create_feature`');
+    const again = body.indexOf('## 4. Review again');
+    assert.ok(review >= 0 && confirmed > review && write > confirmed);
+    assert.ok(feature > write && again > feature);
+    assert.match(body, /Never invent facts/);
+    assert.match(body, /Never open or drive User Panel/);
+  });
+
+  it('project basics and the Codex block point to the review, the brainstorm and stopping', () => {
+    const basics = skill('grow-project-basics').body;
+    for (const ref of [
+      '`grow_review_specification`',
+      '`grow_stop_run`',
+      '`grow_list_runs`',
+      '{{skill:grow-brainstorm-specification}}',
+      '`growcodes spec review`',
+    ])
+      assert.ok(basics.includes(ref), ref);
+    for (const ref of [
+      'grow_review_specification',
+      'grow_wait_for_work',
+      'grow_stop_run',
+    ])
+      assert.ok(source.agentsSnippet.includes(ref), ref);
+    assert.match(skill('grow-prepare-harness').body, /listening mode/);
   });
 });

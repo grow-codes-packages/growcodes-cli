@@ -4,6 +4,44 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `growcodes workflow runs [--active] [--limit <n>]`: the project's recent workflow runs, or only
+  the running, pending, paused and waiting ones, with whether an AI step waits for a harness.
+- `growcodes workflow stop <executionId> [--reason <text>] --yes`: stops a run and cancels its open
+  harness leases. Without `--yes` it exits `2` (`confirmation_required`).
+- `growcodes workflow wait [--timeout <seconds>] [--loop] [--max-waits <n>]`: long-polls the
+  Platform (1 to 55 seconds, default 50) until an AI step of the project waits for you. `--loop`
+  waits again after every empty wait and never polls faster than the server allows.
+- `growcodes spec review`: the deterministic specification review (completeness 0 to 100, level
+  `empty`/`thin`/`ok`/`rich`, missing topics, questions to ask, Describe phase state).
+- Skills pack 1.3.0:
+  - New skill `grow-brainstorm-specification`: call `grow_review_specification` before planning;
+    when the specification is empty or thin, interview the user one topic at a time (problem and
+    audience, core features, user roles, data and integrations, platforms, monetization,
+    constraints, success metrics) with options and examples, summarise and confirm, write the
+    confirmed answers with `grow_update_specification` and `grow_create_feature`, then review
+    again. Never invent facts the user did not confirm.
+  - `grow-safety`: new first rule, never use computer use, screen control or browser automation on
+    the Grow User Panel or any Grow website; ask the user to do panel-only actions and wait.
+    `grow_stop_run` joins the actions that need the user's yes.
+  - `grow-work-next-step`: listening mode (`grow_wait_for_work` → claim → work → submit → wait
+    again; ask after 10 empty waits in a row; stop when the user says so) and stopping a run
+    (`grow_list_runs`, then `grow_stop_run` with `confirm: true` after the user agreed).
+  - `grow-project-basics` covers the review and stopping; `grow-prepare-harness` and the Codex
+    `AGENTS.md` block carry the no-computer-use rule.
+- Harness contract snapshot: the MCP tools `grow_list_runs`, `grow_stop_run`, `grow_wait_for_work`
+  and `grow_review_specification` (47 tools), their input and result types,
+  `HARNESS_WAIT_TIMEOUT_SECONDS` and `HARNESS_LISTEN_MAX_EMPTY_WAITS`.
+
+### Changed
+
+- `contract/platform-routes.json` gains `pendingRoutes`: routes the CLI calls that the checked
+  Platform environment may not serve yet. `scripts/check-openapi.mjs` reports them as a warning
+  while they are missing and asks for them to be removed from the list once they are served.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
@@ -54,5 +92,6 @@ First public release.
 - Checksum-verifying installers (`install.sh`, `install.ps1`) with a fallback to GitHub Releases.
 - Releases on npm (with provenance), GitHub Releases and `https://downloads.grow.codes/cli/`.
 
+[0.3.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.3.0
 [0.2.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.2.0
 [0.1.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.1.0

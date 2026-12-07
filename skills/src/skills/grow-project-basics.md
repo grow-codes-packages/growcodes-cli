@@ -1,6 +1,6 @@
 ---
 name: grow-project-basics
-description: Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification, features, plan, system design, database schema, tickets), update the specification, features and logo, read tool outputs, and the growcodes CLI equivalents.
+description: Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.
 antigravity: rule
 trigger: model_decision
 ---
@@ -12,7 +12,8 @@ steps: specification, dashboards and routes, features, release phases, domains, 
 service ownership, roles, Stack Provision, database design, review and deploy, then code. Most
 steps are workflows; their AI Agent nodes can run on Grow's servers or in your harness
 (see {{skill:grow-work-next-step}}). The project owner reviews, approves gates and publishes in
-**User Panel**. Always follow {{skill:grow-safety}}.
+**User Panel**: you never open or drive User Panel yourself (no computer use or browser
+automation); ask the user to do panel-only actions. Always follow {{skill:grow-safety}}.
 
 ## Tool names
 
@@ -48,12 +49,14 @@ projects and scopes this connection may use, and the access status. If access is
 | Need                                                    | Tool                                     | CLI                                                 |
 | ------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
 | Product specification                                   | `grow_get_specification`                 | `growcodes spec get`                                |
+| How complete the specification is (score, gaps)         | `grow_review_specification`              | `growcodes spec review`                             |
 | Features and their specs                                | `grow_list_features`, `grow_get_feature` | `growcodes features`, `growcodes features get <id>` |
 | Plan entities (roles, dashboards, pages, services, ...) | `grow_get_plan`                          | `growcodes plan <entity>`                           |
 | Saved System Design                                     | `grow_get_system_design`                 |                                                     |
 | Database schema design                                  | `grow_get_database_schema`               |                                                     |
 | Implementation tickets                                  | `grow_list_tickets`                      |                                                     |
-| Workflows and runs                                      | `grow_list_workflows`, `grow_get_run`    |                                                     |
+| Workflows and runs                                      | `grow_list_workflows`, `grow_get_run`    | `growcodes workflow list`, `growcodes workflow run` |
+| Running and recent runs                                 | `grow_list_runs`                         | `growcodes workflow runs --active`                  |
 
 Read only what the task needs; lists can be large, so use filters and pagination when the tool offers them.
 
@@ -65,8 +68,13 @@ Read only what the task needs; lists can be large, so use filters and pagination
   Each spec states a trigger or condition and an observable result. Never invent limits, prices or
   numbers the specification does not give; write them as configurable instead.
 - `grow_update_logo` (`growcodes logo set <file>`): PNG, SVG or WebP, base64, at most 2 MB.
+- Before planning or starting steps, call `grow_review_specification`; when its `level` is `empty`
+  or `thin`, brainstorm with the user first ({{skill:grow-brainstorm-specification}}).
 - `grow_start_step`: starts a project step workflow. Only when the user asks for it; steps that are
   already done or waiting at a human gate are not restarted this way.
+- `grow_stop_run` (`growcodes workflow stop <executionId> --yes`): stops a running workflow run and
+  cancels its leases. Only the run the user named, after their yes; find it with `grow_list_runs`
+  (see {{skill:grow-work-next-step}}).
 
 ## 5. Read tool results correctly
 
@@ -79,11 +87,13 @@ Read only what the task needs; lists can be large, so use filters and pagination
 
 ## 6. Which skill next
 
-| Task                                                     | Skill                  |
-| -------------------------------------------------------- | ---------------------- |
-| Run workflow nodes in your harness (claim, work, submit) | `grow-work-next-step`  |
-| System Design nodes, service boundaries                  | `grow-system-design`   |
-| Database schema design nodes                             | `grow-database-design` |
-| Writing or fixing code in the sandbox or a stack service | `grow-implement-code`  |
-| Stack start/stop, services, logs, files on the stack VM  | `grow-stack-ops`       |
-| Install, update or set up the growcodes CLI and skills   | `grow-prepare-harness` |
+| Task                                                     | Skill                           |
+| -------------------------------------------------------- | ------------------------------- |
+| Thin or empty specification, describe the idea           | `grow-brainstorm-specification` |
+| Run workflow nodes in your harness (claim, work, submit) | `grow-work-next-step`           |
+| Listen for work started in User Panel, stop a run        | `grow-work-next-step`           |
+| System Design nodes, service boundaries                  | `grow-system-design`            |
+| Database schema design nodes                             | `grow-database-design`          |
+| Writing or fixing code in the sandbox or a stack service | `grow-implement-code`           |
+| Stack start/stop, services, logs, files on the stack VM  | `grow-stack-ops`                |
+| Install, update or set up the growcodes CLI and skills   | `grow-prepare-harness`          |

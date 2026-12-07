@@ -1,9 +1,9 @@
 ---
 name: grow-work-next-step
-description: 'Run the next piece of Grow Codes workflow work in this harness. Loop - check project status, list and claim a node lease, fetch its instructions, do the work with the workspace tools while sending heartbeats, validate locally, submit the output, fix rejections, then continue with the next lease. Use when the user asks to work on, continue or advance a Grow project, or when leases are waiting for the harness.'
+description: 'Run Grow Codes workflow work in this harness. Loop - check project status, list and claim a node lease, fetch its instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections, continue. Listening mode waits with grow_wait_for_work for steps started in User Panel; stopping a run uses grow_list_runs and grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.2.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.3.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -90,6 +90,42 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
 10. **Next.** Go back to step 3. When nothing is claimable but a run is still running, server nodes
     may be working between AI nodes: check `grow_get_run` or `grow_project_status` every 30 to 60
     seconds for a few minutes before you stop and report.
+
+## Listening mode
+
+When the user asks you to listen for Grow work (for example "Listen for Grow work on ... until I say
+stop", the prompt User Panel offers), the owner starts steps in User Panel and you do their AI
+steps as they arrive:
+
+1. Do steps 0 to 2 of the loop once.
+2. `grow_wait_for_work` with `projectId` (`timeoutSeconds` 1 to 55, default 50;
+   `growcodes workflow wait --loop`). It returns at once when a lease is claimable, otherwise after
+   the timeout with `timedOut: true` and the counts of active and waiting runs.
+3. Leases returned: do steps 4 to 9 for the oldest (claim, instructions, work, save through the
+   node tools, submit), tell the user in one line what you did, then go back to 2.
+4. Empty wait: call `grow_wait_for_work` again right away. One wait at a time per project, never in
+   parallel; the tool's timeout is the pace, never poll faster (if it returns early without work,
+   pause a few seconds first).
+5. After **10 empty waits in a row**, ask the user whether to keep listening. Keep listening only
+   on a yes; otherwise stop.
+6. Stop as soon as the user says stop. Release (`grow_release_node`) any lease you claimed and will
+   not finish, then say that you stopped listening.
+
+A run waiting at a human gate produces no lease: tell the user what to do in User Panel and keep
+listening (see the `grow-safety` skill).
+
+## Stopping a run
+
+When the user wants a running workflow stopped:
+
+1. `grow_list_runs` with `status: "active"` (`growcodes workflow runs --active`). Show the runs
+   (workflow, step, status, started) and agree with the user on the exact `executionId`.
+2. After their yes, `grow_stop_run` with `projectId`, `executionId`, `confirm: true` and a short
+   `reason` (`growcodes workflow stop <executionId> --reason <text> --yes`).
+3. The run's open leases are cancelled: stop any work on them, do not submit. The owner can start
+   the step again later.
+
+Stop only the run the user named. To give up on a single node, see the next section instead.
 
 ## When you cannot finish
 
