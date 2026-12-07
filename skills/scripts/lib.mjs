@@ -20,6 +20,7 @@ export const PACK_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const REQUIRED_SKILLS = [
   'grow-prepare-harness',
   'grow-project-basics',
+  'grow-brainstorm-specification',
   'grow-work-next-step',
   'grow-system-design',
   'grow-database-design',

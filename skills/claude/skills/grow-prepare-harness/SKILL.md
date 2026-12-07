@@ -3,7 +3,7 @@ name: grow-prepare-harness
 description: "Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS and the Node.js and growcodes CLI versions, then follow the steps it returns - ask the user before installing or updating the growcodes CLI or changing the app's config, install it with the command for the OS, run growcodes setup for this Grow environment, restart and verify. If the user says no, continue with the MCP tools and the skills served as grow://skills resources."
 ---
 
-<!-- Grow Codes skills pack v1.2.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.3.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Prepare this harness for Grow Codes
 
@@ -55,7 +55,9 @@ Work through `steps` in order. For each step:
   covers one step; do not chain other changes onto it.
 - Check the output against `expect`. On a failure, see section 5 before you try anything else.
 - After the step, run the checks of step 1 again and call `grow_prepare_harness` with the new
-  results. Stop when the status is `ready` or `ready_without_cli`.
+  results. Stop when the status is `ready` or `ready_without_cli`. Then go on with the user's task;
+  when they want to start steps in User Panel and have you do the AI work, use listening mode of
+  the `grow-work-next-step` skill.
 
 Use the `environment` the tool returns (`apiUrl`, `mcpUrl`): it is the Grow environment this app is
 connected to. Never replace it with another host.
@@ -140,6 +142,9 @@ Verify (step `verify`): `growcodes --version` and `growcodes doctor`. Report wha
 
 ## Rules
 
+- Never use computer use, screen control or browser automation on the Grow User Panel or any Grow
+  website, also not to set things up. Panel steps (accepting the terms, the plan, switching the
+  project's AI executor to **My harness**) are for the user: tell them where to click and wait.
 - Never install, update, change PATH or profile files, or change app settings without the user's yes.
 - Never use `sudo` or an administrator shell unless the user asks for it.
 - Do not edit the app's MCP config or skills folders by hand; `growcodes setup` does it with backups.

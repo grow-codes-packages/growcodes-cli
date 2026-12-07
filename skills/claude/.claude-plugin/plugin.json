@@ -1,6 +1,6 @@
 {
   "name": "grow-codes",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Skills that teach Claude, Codex and Antigravity to work on Grow Codes projects through the Grow MCP server and the growcodes CLI: project context, the claim-and-submit loop for workflow nodes, system and database design, code, stack operations and safety.",
   "author": {
     "name": "Grow Codes",

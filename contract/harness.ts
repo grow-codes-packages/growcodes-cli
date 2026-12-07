@@ -371,6 +371,10 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_git',
   'grow_stack_vm_update_service_file',
   'grow_stack_vm_exec',
+  'grow_list_runs',
+  'grow_stop_run',
+  'grow_wait_for_work',
+  'grow_review_specification',
 ] as const;
 
 /** One public Grow MCP tool name. */
@@ -454,3 +458,122 @@ export interface HarnessPrepareResult {
 
 /** First CLI version with `growcodes setup` (the minimum `grow_prepare_harness` accepts). */
 export const HARNESS_CLI_MINIMUM_VERSION = '0.2.0';
+
+/** Which runs `grow_list_runs` returns: running/pending/paused/waiting, or the latest ones. */
+export type HarnessRunListStatus = 'active' | 'recent';
+
+/** Input of the `grow_list_runs` MCP tool (`GET .../workflows/runs`). */
+export interface HarnessListRunsInput {
+  projectId: string;
+  /** Default `recent`. `active` = running, pending, paused or waiting. */
+  status?: HarnessRunListStatus;
+  /** 1 to 50. */
+  limit?: number;
+}
+
+/** One root workflow run of a project, as listed for a harness. */
+export interface HarnessRunSummary {
+  executionId: string;
+  workflowId: string;
+  workflowName: string;
+  stepKey: string | null;
+  status: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  parentExecutionId: string | null;
+  /** True when an AI step of this run waits for a harness (executor "My harness"). */
+  waitingForHarness: boolean;
+  /** Leases of this run that a harness can claim now. */
+  claimableLeases: number;
+}
+
+/** Response of `GET .../workflows/runs`. */
+export interface HarnessRunList {
+  runs: HarnessRunSummary[];
+}
+
+/** Input of the `grow_stop_run` MCP tool (`POST .../workflows/runs/:executionId/stop`). */
+export interface HarnessStopRunInput {
+  projectId: string;
+  executionId: string;
+  /** Required: send it only after the user agreed to stop this run. */
+  confirm: true;
+  /** Why the run is stopped (at most 200 characters, kept in the audit log). */
+  reason?: string;
+}
+
+/** Body of `POST .../workflows/runs/:executionId/stop`. */
+export interface HarnessStopRunRequest {
+  confirm: true;
+  reason?: string;
+}
+
+/** Response of a stop. Open leases of the run are cancelled. */
+export interface HarnessStopRunResult {
+  executionId: string;
+  status: string;
+}
+
+/** Long-poll limits of `GET .../harness/nodes/wait` (seconds). */
+export const HARNESS_WAIT_TIMEOUT_SECONDS = {
+  min: 1,
+  max: 55,
+  default: 50,
+} as const;
+
+/** Empty waits in a row after which a listening harness asks the user whether to keep listening. */
+export const HARNESS_LISTEN_MAX_EMPTY_WAITS = 10;
+
+/** Input of the `grow_wait_for_work` MCP tool (`GET .../harness/nodes/wait`). */
+export interface HarnessWaitForWorkInput {
+  projectId: string;
+  /** 1 to 55, default 50. */
+  timeoutSeconds?: number;
+}
+
+/** Response of `GET .../harness/nodes/wait`. */
+export interface HarnessWaitForWorkResult {
+  /** Claimable leases (empty when the wait timed out). */
+  leases: HarnessNodeLease[];
+  timedOut: boolean;
+  /** Active root runs of the project. */
+  activeRuns: number;
+  /** Runs with an AI step waiting for a harness. */
+  waitingForHarness: number;
+}
+
+/** Input of the `grow_review_specification` MCP tool. */
+export interface HarnessReviewSpecificationInput {
+  projectId: string;
+}
+
+/** How complete a project specification is. */
+export type SpecificationReviewLevel = 'empty' | 'thin' | 'ok' | 'rich';
+
+/**
+ * One missing or weak topic of a specification. Topics: problem and
+ * audience, core features, user roles, data and integrations, platforms,
+ * monetization, constraints (compliance, region, scale), success metrics.
+ */
+export interface SpecificationReviewGap {
+  topic: string;
+  why: string;
+}
+
+/** Response of `GET .../specification/review` (deterministic, no AI). */
+export interface SpecificationReview {
+  /** 0 to 100. */
+  completeness: number;
+  level: SpecificationReviewLevel;
+  gaps: SpecificationReviewGap[];
+  /** Questions to ask the user, one topic at a time. */
+  questions: string[];
+  counts: {
+    domains: number;
+    facts: number;
+    features: number;
+    summaryChars: number;
+  };
+  /** Whether the Describe journey phase is complete. */
+  describeDone: boolean;
+}

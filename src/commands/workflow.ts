@@ -1,25 +1,34 @@
 /**
- * Workflow commands: project workflows and the harness node lease loop
- * (next → claim → instructions → heartbeat → submit | fail | release).
+ * Workflow commands: project workflows and runs (list, stop), the harness
+ * node lease loop (next → claim → instructions → heartbeat → submit | fail |
+ * release) and listening for work started in User Panel (`workflow wait`).
  */
-import { flagBool, flagString } from '../args.js';
+import { flagBool, flagNumber, flagString } from '../args.js';
 import { CliError, EXIT_CODES, usageError } from '../errors.js';
 import { renderTable } from '../output.js';
-import type {
-  HarnessClaimResult,
-  HarnessNodeToolCallRequest,
-  HarnessNodeToolCallResult,
-  HarnessLeaseStatus,
-  HarnessNodeInstructions,
-  HarnessNodeLease,
-  HarnessSubmitResult,
+import {
+  HARNESS_WAIT_TIMEOUT_SECONDS,
+  type HarnessClaimResult,
+  type HarnessRunList,
+  type HarnessRunSummary,
+  type HarnessStopRunRequest,
+  type HarnessStopRunResult,
+  type HarnessWaitForWorkResult,
+  type HarnessNodeToolCallRequest,
+  type HarnessNodeToolCallResult,
+  type HarnessLeaseStatus,
+  type HarnessNodeInstructions,
+  type HarnessNodeLease,
+  type HarnessSubmitResult,
 } from '../wire-types.js';
 import { sendHeartbeat } from './auth.js';
 import {
   FILE_FLAG,
+  YES_FLAG,
   parseJson,
   readTextInput,
   requireArg,
+  requireConfirm,
   seg,
 } from './helpers.js';
 import type { CommandContext, CommandDef } from './types.js';
@@ -98,6 +107,83 @@ function leaseTable(value: unknown): string {
     asLeaseList(value) as unknown as Record<string, unknown>[],
     ['leaseId', 'status', 'workflowName', 'nodeLabel', 'stepKey', 'attempt'],
   );
+}
+
+/** Longest stop reason the Platform accepts. */
+export const STOP_REASON_MAX_CHARS = 200;
+
+/** Pause after a wait that came back early with nothing, so `--loop` never spins. */
+export const WAIT_MIN_PAUSE_MS = 2_000;
+
+/**
+ * Normalises a run list response (`{runs:[...]}`, `{items:[...]}` or `[...]`).
+ *
+ * @param value - API result.
+ */
+export function asRunList(value: unknown): HarnessRunSummary[] {
+  if (Array.isArray(value)) return value as HarnessRunSummary[];
+  const record = (value ?? {}) as Record<string, unknown>;
+  const list = record.runs ?? record.items;
+  return Array.isArray(list) ? (list as HarnessRunSummary[]) : [];
+}
+
+/**
+ * Validates `--timeout` of `workflow wait`.
+ *
+ * @param value - Flag value.
+ * @returns Seconds (default 50).
+ */
+export function waitTimeoutSeconds(value: number | undefined): number {
+  if (value === undefined) return HARNESS_WAIT_TIMEOUT_SECONDS.default;
+  if (
+    !Number.isInteger(value) ||
+    value < HARNESS_WAIT_TIMEOUT_SECONDS.min ||
+    value > HARNESS_WAIT_TIMEOUT_SECONDS.max
+  ) {
+    throw usageError(
+      `--timeout must be a whole number of seconds from ${HARNESS_WAIT_TIMEOUT_SECONDS.min} to ${HARNESS_WAIT_TIMEOUT_SECONDS.max}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * Renders a wait result.
+ *
+ * @param value - Wait result.
+ */
+function renderWait(value: unknown): string {
+  const result = (value ?? {}) as Partial<HarnessWaitForWorkResult> & {
+    waits?: number;
+  };
+  const leases = asLeaseList(result.leases ?? []);
+  const runs = `${result.activeRuns ?? 0} active run(s), ${result.waitingForHarness ?? 0} waiting for a harness`;
+  if (leases.length === 0)
+    return `No work yet (${runs}). Wait again with: growcodes workflow wait`;
+  const next = pickNextLease(leases) ?? leases[0];
+  return [
+    `Work is waiting (${runs}):`,
+    leaseTable(leases),
+    '',
+    `Claim it with: growcodes workflow claim ${next.leaseId}`,
+  ].join('\n');
+}
+
+/**
+ * Renders a run table.
+ *
+ * @param value - Run list.
+ */
+function runTable(value: unknown): string {
+  return renderTable(asRunList(value) as unknown as Record<string, unknown>[], [
+    'executionId',
+    'status',
+    'workflowName',
+    'stepKey',
+    'startedAt',
+    'waitingForHarness',
+    'claimableLeases',
+  ]);
 }
 
 /**
@@ -195,6 +281,159 @@ export const workflowCommands: CommandDef[] = [
             `projects/${seg(await ctx.projectId())}/workflows/runs/${seg(executionId)}`,
           ),
       );
+    },
+  },
+  {
+    path: ['workflow', 'runs'],
+    summary:
+      'List the workflow runs of the project (--active: running ones only)',
+    usage: 'workflow runs [--active] [--limit <n>]',
+    flags: {
+      active: {
+        type: 'boolean',
+        description: 'Only running, pending, paused or waiting runs',
+      },
+      limit: { type: 'number', description: 'How many runs (1-50)' },
+    },
+    async run(ctx) {
+      const limit = flagNumber(ctx.args.flags, 'limit');
+      if (
+        limit !== undefined &&
+        (!Number.isInteger(limit) || limit < 1 || limit > 50)
+      )
+        throw usageError('--limit must be a whole number from 1 to 50');
+      const result = await ctx
+        .api()
+        .request<HarnessRunList>(
+          'GET',
+          `projects/${seg(await ctx.projectId())}/workflows/runs`,
+          {
+            query: {
+              status: flagBool(ctx.args.flags, 'active') ? 'active' : 'recent',
+              limit,
+            },
+          },
+        );
+      ctx.out.result(result, runTable);
+    },
+  },
+  {
+    path: ['workflow', 'stop'],
+    summary: 'Stop a running workflow run (needs --yes)',
+    usage: 'workflow stop <executionId> [--reason <text>] --yes',
+    maxArgs: 1,
+    details:
+      'Stops the run and cancels its open harness leases. The owner can start the step again in User Panel\n' +
+      'or with `growcodes workflow start`. Find the execution id with `growcodes workflow runs --active`.',
+    flags: {
+      ...YES_FLAG,
+      reason: {
+        type: 'string',
+        description: `Why (at most ${STOP_REASON_MAX_CHARS} characters, kept in the audit log)`,
+      },
+    },
+    async run(ctx) {
+      const executionId = requireArg(ctx, 0, 'executionId');
+      const reason = flagString(ctx.args.flags, 'reason')?.trim();
+      if (reason !== undefined && reason.length > STOP_REASON_MAX_CHARS)
+        throw usageError(
+          `--reason must be at most ${STOP_REASON_MAX_CHARS} characters`,
+        );
+      requireConfirm(
+        ctx,
+        `This stops workflow run ${executionId} and cancels its open harness leases`,
+      );
+      const body: HarnessStopRunRequest = {
+        confirm: true,
+        ...(reason ? { reason } : {}),
+      };
+      const result = await ctx
+        .api()
+        .request<HarnessStopRunResult>(
+          'POST',
+          `projects/${seg(await ctx.projectId())}/workflows/runs/${seg(executionId)}/stop`,
+          { body },
+        );
+      ctx.out.result(
+        result ?? { executionId, status: 'cancelled' },
+        () =>
+          `Stopped ${executionId}${result?.status ? ` (${result.status})` : ''}.`,
+      );
+    },
+  },
+  {
+    path: ['workflow', 'wait'],
+    summary:
+      'Wait until an AI step of the project waits for you (--loop: until work arrives)',
+    usage: 'workflow wait [--timeout <seconds>] [--loop] [--max-waits <n>]',
+    details:
+      'Long-polls the Platform: returns as soon as a lease is claimable, or after --timeout seconds\n' +
+      `(${HARNESS_WAIT_TIMEOUT_SECONDS.min}-${HARNESS_WAIT_TIMEOUT_SECONDS.max}, default ${HARNESS_WAIT_TIMEOUT_SECONDS.default}). With --loop it waits again after every empty wait until work arrives\n` +
+      '(or --max-waits empty waits; stop it with Ctrl+C). It never claims: claim with `growcodes workflow claim`.',
+    flags: {
+      timeout: {
+        type: 'number',
+        description: `Seconds per wait (${HARNESS_WAIT_TIMEOUT_SECONDS.min}-${HARNESS_WAIT_TIMEOUT_SECONDS.max}, default ${HARNESS_WAIT_TIMEOUT_SECONDS.default})`,
+      },
+      loop: {
+        type: 'boolean',
+        description: 'Keep waiting until work arrives',
+      },
+      'max-waits': {
+        type: 'number',
+        description: 'With --loop: stop after this many empty waits',
+      },
+    },
+    async run(ctx) {
+      const timeoutSeconds = waitTimeoutSeconds(
+        flagNumber(ctx.args.flags, 'timeout'),
+      );
+      const loop = flagBool(ctx.args.flags, 'loop');
+      const maxWaits = flagNumber(ctx.args.flags, 'max-waits');
+      if (
+        maxWaits !== undefined &&
+        (!Number.isInteger(maxWaits) || maxWaits < 1)
+      )
+        throw usageError('--max-waits must be a whole number of 1 or more');
+      const projectId = await ctx.projectId();
+      const path = await nodesPath(ctx, 'wait');
+      await sendHeartbeat(ctx, projectId);
+      let waits = 0;
+      for (;;) {
+        const started = ctx.rt.now();
+        const result = await ctx
+          .api()
+          .request<HarnessWaitForWorkResult>('GET', path, {
+            query: { timeoutSeconds },
+            // The server holds the request for up to timeoutSeconds.
+            timeoutMs: (timeoutSeconds + 30) * 1000,
+          });
+        waits += 1;
+        const leases = asLeaseList(result?.leases ?? []);
+        const done =
+          leases.length > 0 ||
+          !loop ||
+          (maxWaits !== undefined && waits >= maxWaits);
+        if (done) {
+          ctx.out.result(
+            {
+              ...(result ?? {}),
+              leases,
+              timedOut: result?.timedOut ?? leases.length === 0,
+              waits,
+            },
+            renderWait,
+          );
+          return;
+        }
+        ctx.out.info(
+          `No work yet after ${waits} wait(s) (${result?.activeRuns ?? 0} active run(s)); waiting again. Ctrl+C stops.`,
+        );
+        const elapsed = ctx.rt.now() - started;
+        if (elapsed < WAIT_MIN_PAUSE_MS)
+          await ctx.rt.sleep(WAIT_MIN_PAUSE_MS - elapsed);
+        if (waits % 5 === 0) await sendHeartbeat(ctx, projectId);
+      }
     },
   },
   {

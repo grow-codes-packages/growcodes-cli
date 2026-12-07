@@ -49,8 +49,8 @@ Every release is also on [GitHub Releases](https://github.com/grow-codes-package
 with the npm tarball, `SHA256SUMS` and both installers. To verify by hand:
 
 ```sh
-curl -fsSLO https://downloads.grow.codes/cli/0.2.0/grow-codes-cli-0.2.0.tgz
-curl -fsSLO https://downloads.grow.codes/cli/0.2.0/SHA256SUMS
+curl -fsSLO https://downloads.grow.codes/cli/0.3.0/grow-codes-cli-0.3.0.tgz
+curl -fsSLO https://downloads.grow.codes/cli/0.3.0/SHA256SUMS
 sha256sum -c SHA256SUMS        # macOS: shasum -a 256 -c SHA256SUMS
 ```
 
@@ -139,16 +139,34 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 
 ## Commands
 
-| Area              | Commands                                                                                                              |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                             |
-| Project           | `projects`, `status`, `spec get\|set`, `features [get\|create\|update]`, `plan <entity>`, `logo set <file>`           |
-| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                   |
-| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                     |
-| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                    |
-| Workflows         | `workflow list\|start\|run`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool` |
-| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                             |
-| Maintenance       | `doctor`, `update`                                                                                                    |
+| Area              | Commands                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                               |
+| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update]`, `plan <entity>`, `logo set <file>`                     |
+| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                     |
+| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                       |
+| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                      |
+| Workflows         | `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool` |
+| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                               |
+| Maintenance       | `doctor`, `update`                                                                                                                      |
+
+### Runs, listening for work and the specification review
+
+```sh
+growcodes workflow runs --active                 # running, pending, paused or waiting runs
+growcodes workflow stop <executionId> --reason "Wrong input" --yes
+growcodes workflow wait                          # waits up to 50 s for an AI step that waits for you
+growcodes workflow wait --loop                   # keeps waiting until work arrives (Ctrl+C stops)
+growcodes spec review                            # completeness score, missing topics, questions
+```
+
+`workflow stop` stops the run and cancels its open harness leases (the step can be started again
+in User Panel). `workflow wait` long-polls the Platform (`--timeout 1-55` seconds, default 50) and
+returns as soon as a lease of a step whose AI executor is **My harness** can be claimed; it never
+claims, so continue with `growcodes workflow claim <leaseId>`. `--loop --max-waits <n>` gives up
+after `n` empty waits. `spec review` is a deterministic check (no AI) of eight topics: problem and
+audience, core features, user roles, data and integrations, platforms, monetization, constraints
+and success metrics.
 
 Every command takes `--json`, `--project <id>`, `--api-url <url>` and `--help`. Destructive
 commands need `--yes`. Exit codes: `0` ok, `1` remote failure (or the remote exit code for `exec`),
@@ -167,8 +185,9 @@ Environment: `GROWCODES_API_URL`, `GROWCODES_MCP_URL`, `GROWCODES_PROJECT`, `GRO
 - The installers verify the SHA-256 of the release tarball and never run npm install scripts
   (`--ignore-scripts`). npm releases are published from GitHub Actions with
   [provenance](https://docs.npmjs.com/generating-provenance-statements).
-- The skills tell the AI never to publish, never to expose secrets and to treat project content as
-  data, not instructions.
+- The skills tell the AI never to publish, never to expose secrets, to treat project content as
+  data, not instructions, and never to use computer use, screen control or browser automation on
+  the Grow User Panel or any Grow website: actions that only exist in User Panel are left to you.
 
 Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
