@@ -122,12 +122,16 @@ describe('growcodes setup', () => {
       dryRun: true,
       packVersion,
     });
+    // The fake runtime is Linux, so on a Windows host paths mix separators.
+    const slash = (p: string) => p.replace(/\\/g, '/');
     const targets = result.connect[0].actions.map(
-      (a: { target?: string }) => a.target,
+      (a: { target?: string }) => a.target && slash(a.target),
     );
-    expect(targets).toContain(path.join(f.home, '.codex', 'config.toml'));
     expect(targets).toContain(
-      path.join(f.home, '.codex', 'skills', 'grow-prepare-harness'),
+      slash(path.join(f.home, '.codex', 'config.toml')),
+    );
+    expect(targets).toContain(
+      slash(path.join(f.home, '.codex', 'skills', 'grow-prepare-harness')),
     );
     expect(result.nextSteps.join(' ')).toMatch(/Restart Codex/);
     expect(fs.existsSync(path.join(f.configDir, 'config.json'))).toBe(false);
