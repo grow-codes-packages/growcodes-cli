@@ -13,6 +13,11 @@ work, and submit an output that the server validates exactly like its own agents
 
 ## The loop
 
+0. **Prepare (once per session).** Call `grow_prepare_harness` and follow
+   {{skill:grow-prepare-harness}} until it returns `ready` or `ready_without_cli`; skip this when it
+   already did in this session. It checks the `growcodes` CLI and the installed skills and asks the
+   user before installing or changing anything. Project work never waits for the CLI: if the user
+   says no, continue with the MCP tools.
 1. **Access.** `grow_whoami` once per session. Stop and tell the user if access is refused
    (see {{skill:grow-project-basics}}).
 2. **Status.** `grow_project_status` (`growcodes status`). Note the running runs, the current step

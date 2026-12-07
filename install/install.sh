@@ -123,4 +123,4 @@ case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) say "add $BIN_DIR to your PATH, e.g.: echo 'export PATH=\"$BIN_DIR:\$PATH\"' >> ~/.profile" ;;
 esac
-say "next: growcodes login && growcodes connect claude|codex|antigravity"
+say "next: growcodes setup (connects Claude, Codex or Antigravity; add --dry-run to preview)"

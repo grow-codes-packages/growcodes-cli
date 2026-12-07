@@ -49,16 +49,44 @@ Every release is also on [GitHub Releases](https://github.com/grow-codes-package
 with the npm tarball, `SHA256SUMS` and both installers. To verify by hand:
 
 ```sh
-curl -fsSLO https://downloads.grow.codes/cli/0.1.0/grow-codes-cli-0.1.0.tgz
-curl -fsSLO https://downloads.grow.codes/cli/0.1.0/SHA256SUMS
+curl -fsSLO https://downloads.grow.codes/cli/0.2.0/grow-codes-cli-0.2.0.tgz
+curl -fsSLO https://downloads.grow.codes/cli/0.2.0/SHA256SUMS
 sha256sum -c SHA256SUMS        # macOS: shasum -a 256 -c SHA256SUMS
 ```
+
+## First run
+
+1. **Connect your app to the Grow MCP server.** In Claude, Codex or Antigravity, add the MCP server
+   `https://mcp.grow.codes/mcp` and sign in when the app asks (see the guides below). That is all
+   your app needs to work on Grow Codes projects.
+2. **Let the server walk you through the CLI.** At the start of a session the app calls the
+   server's `grow_prepare_harness` tool. It checks whether Node.js and `growcodes` are installed,
+   asks you before it installs anything, gives the install command for your OS, then runs
+   `growcodes setup` for the Grow environment the app is connected to and checks the result with
+   `growcodes doctor`. If you say no, the app carries on with the MCP tools and reads the Grow
+   skills from the server (`grow://skills/*`).
+3. **Or run setup yourself:**
+
+```sh
+growcodes setup --dry-run          # show what would change: URLs, app configs, skills
+growcodes setup                    # asks before applying; --yes applies without asking
+growcodes setup --client codex --api-url https://api.grow.codes --mcp-url https://mcp.grow.codes/mcp --yes
+```
+
+`growcodes setup` saves the API and MCP URLs in the CLI config, connects each app (`--client
+claude|codex|antigravity`, or `auto` for every app whose config folder exists), installs the skills
+pack, then runs `growcodes doctor`. By default the app signs in to the MCP server with OAuth itself
+(`--mode remote`); `--mode proxy` uses the CLI's local proxy and your `growcodes login` instead.
+Without `--yes` and without a terminal to ask in, it prints the plan and exits with code `2`.
+`--json` prints a machine-readable result, and `growcodes doctor --json` reports the CLI and
+Node.js versions, the configured URLs, API and MCP reachability and the skills version installed
+for each app.
 
 ## Quick start
 
 ```sh
 growcodes login                    # opens a device-code sign-in in your browser
-growcodes connect claude           # or: codex, antigravity
+growcodes setup                    # or: growcodes connect claude|codex|antigravity
 growcodes projects
 growcodes use <projectId>
 growcodes status
@@ -119,7 +147,7 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 | Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                     |
 | Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                    |
 | Workflows         | `workflow list\|start\|run`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool` |
-| Harnesses         | `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                      |
+| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                             |
 | Maintenance       | `doctor`, `update`                                                                                                    |
 
 Every command takes `--json`, `--project <id>`, `--api-url <url>` and `--help`. Destructive

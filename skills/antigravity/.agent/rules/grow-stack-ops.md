@@ -3,7 +3,7 @@ trigger: model_decision
 description: "Operate a Grow Codes project's stack - check status, start or stop it, list services, read logs, restart a service, and change files or run commands on a stack service without SSH. Includes a diagnose-and-fix loop and the confirmation rules. Use when the user asks about the running stack, a failing service, its logs or configuration."
 ---
 
-<!-- Grow Codes skills pack v1.1.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.2.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow stack operations
 

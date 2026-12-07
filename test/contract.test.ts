@@ -10,6 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import * as contract from '../contract/harness.js';
+import { compareVersions } from '../src/commands/update.js';
+import { VERSION } from '../src/version.js';
 import * as local from '../src/wire-types.js';
 import { inContract, routePattern } from './setup-routes.js';
 
@@ -51,6 +53,27 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.HarnessNodeToolCallResult>().toEqualTypeOf<contract.HarnessNodeToolCallResult>();
     expectTypeOf<local.HarnessClaimResult>().toEqualTypeOf<contract.HarnessClaimResult>();
     expectTypeOf<local.HarnessSubmitResult>().toEqualTypeOf<contract.HarnessSubmitResult>();
+  });
+
+  it('lists the 43 public MCP tools, including grow_prepare_harness', () => {
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(43);
+    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(43);
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toContain('grow_prepare_harness');
+  });
+
+  it('this CLI meets the minimum version grow_prepare_harness asks for', () => {
+    expect(
+      compareVersions(VERSION, contract.HARNESS_CLI_MINIMUM_VERSION),
+    ).toBeGreaterThanOrEqual(0);
+    const input: contract.HarnessPrepareInput = {
+      os: 'windows',
+      nodeVersion: null,
+      cliVersion: VERSION,
+      doctorPassed: true,
+      skillsVersion: '1.2.0',
+      userDeclinedCli: false,
+    };
+    expect(Object.keys(input)).toHaveLength(6);
   });
 
   it('the CLI source never imports the contract snapshot or another package by path', () => {

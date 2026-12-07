@@ -3,18 +3,56 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { inspectApps, type AppStatus } from '../connect/apps.js';
+import { locatePack } from '../connect/skills-pack.js';
 import { MCP_SERVER_NAME } from '../constants.js';
 import { pathExists, readJsonObject, readTextIfExists } from '../fs-utils.js';
 import { clientHeaders } from '../http.js';
 import { renderTable } from '../output.js';
+import { VERSION } from '../version.js';
 import { harnessPathsFor } from './connect.js';
-import type { CommandContext, CommandDef } from './types.js';
+import type { CommandContext, CommandDef, SettingSource } from './types.js';
+import { compareVersions } from './update.js';
 
 /** One doctor finding. */
 export interface DoctorCheck {
   check: string;
   status: 'ok' | 'warn' | 'fail';
   detail: string;
+}
+
+/** Result of probing one public endpoint. */
+export interface ProbeResult {
+  url: string;
+  status: number | null;
+  ok: boolean;
+  error?: string;
+}
+
+/** One app as `doctor --json` reports it. */
+export interface DoctorApp extends AppStatus {
+  /** True when the installed skills are the bundled version or newer; null when none are installed. */
+  skillsUpToDate: boolean | null;
+}
+
+/** `growcodes doctor --json` output. */
+export interface DoctorReport {
+  ok: boolean;
+  cliVersion: string;
+  nodeVersion: string;
+  config: {
+    file: string;
+    apiUrl: string;
+    mcpUrl: string;
+    apiUrlSource: SettingSource;
+    mcpUrlSource: SettingSource;
+  };
+  reachability: { api: ProbeResult; mcp: ProbeResult };
+  loggedIn: boolean;
+  /** Skills pack version bundled with this CLI. */
+  skillsPackVersion: string | null;
+  apps: DoctorApp[];
+  checks: DoctorCheck[];
 }
 
 /**
@@ -32,10 +70,7 @@ export function nodeVersionOk(version: string): boolean {
  * @param ctx - Command context.
  * @param url - URL.
  */
-async function probe(
-  ctx: CommandContext,
-  url: string,
-): Promise<{ status: number | null; error?: string }> {
+async function probe(ctx: CommandContext, url: string): Promise<ProbeResult> {
   try {
     const response = await ctx.rt.fetch(url, {
       method: 'GET',
@@ -44,13 +79,56 @@ async function probe(
       signal: AbortSignal.timeout(10_000),
     });
     await response.body?.cancel().catch(() => undefined);
-    return { status: response.status };
+    return { url, status: response.status, ok: response.status === 200 };
   } catch (error) {
     return {
+      url,
       status: null,
+      ok: false,
       error: (error as Error)?.message ?? 'network error',
     };
   }
+}
+
+/**
+ * URLs of the OAuth protected resource metadata of an MCP endpoint: the
+ * server root first, then the RFC 9728 path-suffixed form.
+ *
+ * @param mcpUrl - MCP endpoint.
+ */
+export function protectedResourceUrls(mcpUrl: string): string[] {
+  const url = new URL(mcpUrl);
+  const root = `${url.origin}/.well-known/oauth-protected-resource`;
+  const suffix = url.pathname.replace(/\/+$/, '');
+  return suffix ? [root, `${root}${suffix}`] : [root];
+}
+
+/**
+ * Probes the MCP server: its protected resource metadata, else the endpoint.
+ *
+ * @param ctx - Command context.
+ */
+async function probeMcp(ctx: CommandContext): Promise<ProbeResult> {
+  let urls: string[];
+  try {
+    urls = protectedResourceUrls(ctx.mcpUrl);
+  } catch {
+    return {
+      url: ctx.mcpUrl,
+      status: null,
+      ok: false,
+      error: 'invalid MCP URL',
+    };
+  }
+  let first: ProbeResult | null = null;
+  for (const url of urls) {
+    const result = await probe(ctx, url);
+    if (result.ok) return result;
+    first ??= result;
+    if (result.status === null) return result;
+  }
+  const endpoint = await probe(ctx, ctx.mcpUrl);
+  return endpoint.status === null ? endpoint : { ...first!, ok: false };
 }
 
 /**
@@ -87,7 +165,7 @@ async function configuredCommand(
  *
  * @param ctx - Command context.
  */
-export async function runDoctor(ctx: CommandContext): Promise<DoctorCheck[]> {
+export async function runDoctor(ctx: CommandContext): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   /** Records one finding. */
   const add = (
@@ -122,7 +200,11 @@ export async function runDoctor(ctx: CommandContext): Promise<DoctorCheck[]> {
 
   const credential = await ctx.session.credential().catch(() => null);
   if (!credential)
-    add('login', 'fail', 'not logged in (run `growcodes login`)');
+    add(
+      'login',
+      'warn',
+      'not logged in: needed for growcodes project commands, not for your app (run `growcodes login`)',
+    );
   else {
     const expired =
       credential.expiresAt &&
@@ -165,13 +247,15 @@ export async function runDoctor(ctx: CommandContext): Promise<DoctorCheck[]> {
     }
   }
 
-  const mcp = await probe(ctx, ctx.mcpUrl);
+  const mcp = await probeMcp(ctx);
   add(
     'mcp',
-    mcp.status ? 'ok' : 'fail',
-    mcp.status
-      ? `${ctx.mcpUrl} → HTTP ${mcp.status}`
-      : `${ctx.mcpUrl} unreachable`,
+    mcp.ok ? 'ok' : mcp.status ? 'warn' : 'fail',
+    mcp.ok
+      ? `${ctx.mcpUrl} (${mcp.url} → HTTP 200)`
+      : mcp.status
+        ? `${ctx.mcpUrl}: no OAuth metadata (${mcp.url} → HTTP ${mcp.status})`
+        : `${ctx.mcpUrl} unreachable`,
   );
 
   const paths = await harnessPathsFor(ctx.rt);
@@ -201,7 +285,70 @@ export async function runDoctor(ctx: CommandContext): Promise<DoctorCheck[]> {
       add(name, 'ok', file);
     }
   }
-  return checks;
+
+  const pack = await locatePack(ctx.rt.packageRoot).catch(() => null);
+  const bundled = pack?.manifest.version ?? null;
+  const apps: DoctorApp[] = (await inspectApps(ctx.rt, paths)).map((app) => ({
+    ...app,
+    skillsUpToDate:
+      app.skillsVersion === null
+        ? null
+        : bundled === null || compareVersions(app.skillsVersion, bundled) >= 0,
+  }));
+  for (const app of apps.filter((entry) => entry.detected)) {
+    if (app.skillsVersion === null)
+      add(
+        `skills ${app.client}`,
+        'warn',
+        `no Grow skills installed (growcodes setup --client ${app.client})`,
+      );
+    else if (app.skillsUpToDate === false)
+      add(
+        `skills ${app.client}`,
+        'warn',
+        `v${app.skillsVersion} installed, v${bundled} available (growcodes setup --client ${app.client})`,
+      );
+    else add(`skills ${app.client}`, 'ok', `v${app.skillsVersion}`);
+  }
+
+  return {
+    ok: !checks.some((c) => c.status === 'fail'),
+    cliVersion: VERSION,
+    nodeVersion: process.versions.node,
+    config: {
+      file: ctx.config.file,
+      apiUrl: ctx.apiUrl,
+      mcpUrl: ctx.mcpUrl,
+      apiUrlSource: ctx.urlSources.apiUrl,
+      mcpUrlSource: ctx.urlSources.mcpUrl,
+    },
+    reachability: {
+      api: meta,
+      mcp,
+    },
+    loggedIn: Boolean(credential),
+    skillsPackVersion: bundled,
+    apps,
+    checks,
+  };
+}
+
+/**
+ * Plain-text doctor report.
+ *
+ * @param report - Report.
+ */
+export function renderDoctor(report: DoctorReport): string {
+  return [
+    `growcodes ${report.cliVersion}, Node.js ${report.nodeVersion}, skills pack ${report.skillsPackVersion ? `v${report.skillsPackVersion}` : 'not bundled'}`,
+    `API ${report.config.apiUrl} (${report.config.apiUrlSource}), MCP ${report.config.mcpUrl} (${report.config.mcpUrlSource})`,
+    '',
+    renderTable(report.checks as unknown as Record<string, unknown>[], [
+      'check',
+      'status',
+      'detail',
+    ]),
+  ].join('\n');
 }
 
 /** Doctor command. */
@@ -209,22 +356,14 @@ export const doctorCommands: CommandDef[] = [
   {
     path: ['doctor'],
     summary:
-      'Check node, login, keychain, API/MCP reachability and harness configs',
+      'Check node, login, keychain, API/MCP reachability, harness configs and skills',
     usage: 'doctor',
+    details:
+      'Exit code 0 when nothing failed (warnings allowed), 1 otherwise. --json adds the CLI and Node.js versions, the configured URLs and where they came from, API/MCP reachability and the installed skills version per app.',
     async run(ctx) {
-      const checks = await runDoctor(ctx);
-      ctx.out.result(
-        { ok: !checks.some((c) => c.status === 'fail'), checks },
-        (value) =>
-          renderTable(
-            (value as { checks: DoctorCheck[] }).checks as unknown as Record<
-              string,
-              unknown
-            >[],
-            ['check', 'status', 'detail'],
-          ),
-      );
-      return checks.some((c) => c.status === 'fail') ? 1 : 0;
+      const report = await runDoctor(ctx);
+      ctx.out.result(report, (value) => renderDoctor(value as DoctorReport));
+      return report.ok ? 0 : 1;
     },
   },
 ];

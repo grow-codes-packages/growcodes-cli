@@ -328,6 +328,7 @@ export interface PlatformAuditEntry {
 
 /** Every public Grow MCP tool name (the Grow MCP server, the CLI and the skills pack). */
 export const HARNESS_MCP_TOOL_NAMES = [
+  'grow_prepare_harness',
   'grow_whoami',
   'grow_list_projects',
   'grow_project_status',
@@ -374,3 +375,82 @@ export const HARNESS_MCP_TOOL_NAMES = [
 
 /** One public Grow MCP tool name. */
 export type HarnessMcpToolName = (typeof HARNESS_MCP_TOOL_NAMES)[number];
+
+/** Operating systems `grow_prepare_harness` gives commands for. */
+export type HarnessPrepareOs = 'macos' | 'linux' | 'windows';
+
+/** Input of the `grow_prepare_harness` MCP tool (every field optional). */
+export interface HarnessPrepareInput {
+  os?: HarnessPrepareOs;
+  /** Output of `node --version`; null = Node.js is not installed. */
+  nodeVersion?: string | null;
+  /** Output of `growcodes --version`; null = the CLI is not installed. */
+  cliVersion?: string | null;
+  /** Whether `growcodes doctor` exited with code 0. */
+  doctorPassed?: boolean;
+  /** Skills pack version installed for this app, if known (`growcodes doctor --json`). */
+  skillsVersion?: string | null;
+  /** The user said no to installing the CLI. */
+  userDeclinedCli?: boolean;
+}
+
+/** Overall state reported by `grow_prepare_harness`. */
+export type HarnessPrepareStatus =
+  | 'check'
+  | 'needs_node'
+  | 'needs_cli'
+  | 'needs_update'
+  | 'needs_setup'
+  | 'ready'
+  | 'ready_without_cli';
+
+/** One step the harness walks the user through. */
+export interface HarnessPrepareStep {
+  id:
+    | 'check'
+    | 'install_node'
+    | 'install_cli'
+    | 'update_cli'
+    | 'setup'
+    | 'restart'
+    | 'verify'
+    | 'report';
+  title: string;
+  /** True for any install, update or configuration change. */
+  askUserFirst: boolean;
+  /** What to tell the user. */
+  explain: string;
+  commands: {
+    macos?: string[];
+    linux?: string[];
+    windows?: string[];
+    any?: string[];
+  };
+  /** What success looks like. */
+  expect: string;
+}
+
+/** `data` of the `grow_prepare_harness` result. */
+export interface HarnessPrepareResult {
+  status: HarnessPrepareStatus;
+  environment: {
+    apiUrl: string;
+    mcpUrl: string;
+    panelUrl: string | null;
+    docsUrl: string;
+  };
+  client: { kind: HarnessClientKind; name: string };
+  cli: {
+    minimumVersion: string;
+    latestVersion: string;
+    installedVersion: string | null;
+  };
+  skills: { version: string; names: string[]; resourceUris: string[] };
+  steps: HarnessPrepareStep[];
+  /** One sentence: what the harness does now. */
+  next: string;
+  rules: string[];
+}
+
+/** First CLI version with `growcodes setup` (the minimum `grow_prepare_harness` accepts). */
+export const HARNESS_CLI_MINIMUM_VERSION = '0.2.0';

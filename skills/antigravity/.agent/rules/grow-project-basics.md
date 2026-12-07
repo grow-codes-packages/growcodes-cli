@@ -3,7 +3,7 @@ trigger: model_decision
 description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification, features, plan, system design, database schema, tickets), update the specification, features and logo, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.1.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.2.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
@@ -86,3 +86,4 @@ Read only what the task needs; lists can be large, so use filters and pagination
 | Database schema design nodes                             | `grow-database-design` |
 | Writing or fixing code in the sandbox or a stack service | `grow-implement-code`  |
 | Stack start/stop, services, logs, files on the stack VM  | `grow-stack-ops`       |
+| Install, update or set up the growcodes CLI and skills   | `grow-prepare-harness` |

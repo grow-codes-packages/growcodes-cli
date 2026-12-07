@@ -9,8 +9,9 @@ a stack service, without SSH.
 
 - The `grow` MCP server (https://mcp.grow.codes/mcp). Claude asks you to sign in to Grow Codes with OAuth
   the first time a tool is used; on the consent screen you choose the projects and scopes Claude may use.
-- Seven skills: `grow-project-basics`, `grow-work-next-step`, `grow-system-design`,
-  `grow-database-design`, `grow-implement-code`, `grow-stack-ops` and `grow-safety`.
+- Eight skills: `grow-prepare-harness`, `grow-project-basics`, `grow-work-next-step`,
+  `grow-system-design`, `grow-database-design`, `grow-implement-code`, `grow-stack-ops` and
+  `grow-safety`.
 
 ## Use
 
@@ -24,4 +25,4 @@ audit log (User Panel, Account, Audit log), and you can revoke the connection at
 Requires a Grow Codes plan with Grow Connect and acceptance of the
 [Connected AI Harness Terms](https://grow.codes/legal/connected-ai-harness-terms). Privacy policy: https://grow.codes/privacy.
 
-Skills pack v1.1.0.
+Skills pack v1.2.0.

@@ -69,7 +69,7 @@ function check(ok, what, detail) {
 
 const version = run(['--version']);
 check(
-  version.code === 0 && /^\d+\.\d+\.\d+/.test(version.out.trim()),
+  version.code === 0 && /^\d+\.\d+\.\d+\r?\n$/.test(version.out),
   '--version',
   version,
 );
@@ -99,6 +99,31 @@ for (const harness of ['claude', 'codex', 'antigravity']) {
     report,
   );
 }
+const setupArgs = [
+  'setup',
+  '--client',
+  'codex',
+  '--api-url',
+  'https://api.grow.codes',
+  '--mcp-url',
+  'https://mcp.grow.codes/mcp',
+];
+const plan = run([...setupArgs, '--dry-run', '--json']);
+check(plan.code === 0, 'setup --dry-run', plan);
+check(
+  JSON.parse(plan.out).status === 'planned' &&
+    !fs.existsSync(path.join(home, '.codex')),
+  'setup --dry-run plans and writes nothing',
+  plan,
+);
+const unconfirmed = run([...setupArgs, '--json']);
+check(
+  unconfirmed.code === 2 &&
+    JSON.parse(unconfirmed.err).error.code === 'confirmation_required' &&
+    !fs.existsSync(path.join(home, '.codex')),
+  'setup without --yes and without a terminal exits 2 and writes nothing',
+  unconfirmed,
+);
 const codex = run(['connect', 'codex', '--no-skills', '--json']);
 check(
   codex.code === 0 &&

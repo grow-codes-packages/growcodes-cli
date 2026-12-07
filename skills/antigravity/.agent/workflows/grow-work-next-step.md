@@ -2,7 +2,7 @@
 description: 'Run the next piece of Grow Codes workflow work in this harness. Loop - check project status, list and claim a node lease, fetch its instructions, do the work with the workspace tools while sending heartbeats, validate locally, submit the output, fix rejections, then continue with the next lease. Use when the user asks to work on, continue or advance a Grow project, or when leases are waiting for the harness.'
 ---
 
-<!-- Grow Codes skills pack v1.1.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.2.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -13,6 +13,11 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
 
 ## The loop
 
+0. **Prepare (once per session).** Call `grow_prepare_harness` and follow
+   the `/grow-prepare-harness` workflow until it returns `ready` or `ready_without_cli`; skip this when it
+   already did in this session. It checks the `growcodes` CLI and the installed skills and asks the
+   user before installing or changing anything. Project work never waits for the CLI: if the user
+   says no, continue with the MCP tools.
 1. **Access.** `grow_whoami` once per session. Stop and tell the user if access is refused
    (see the `grow-project-basics` rule).
 2. **Status.** `grow_project_status` (`growcodes status`). Note the running runs, the current step
