@@ -1,10 +1,10 @@
-<!-- grow-codes:begin v1.4.0 -->
+<!-- grow-codes:begin v1.4.1 -->
 <!-- Generated from skills/src/agents-snippet.md. Append this block to ~/.codex/AGENTS.md or a project AGENTS.md; replace everything between the grow-codes markers on update. -->
 
 ## Grow Codes
 
 This machine is connected to Grow Codes through the `grow` MCP server (https://mcp.grow.codes/mcp) and
-the `growcodes` CLI. The Grow Codes skills pack v1.4.0 is installed.
+the `growcodes` CLI. The Grow Codes skills pack v1.4.1 is installed.
 
 - At the start of a session, call `grow_prepare_harness` once and follow the `grow-prepare-harness`
   skill: it checks the `growcodes` CLI and the installed skills for this Grow environment and asks

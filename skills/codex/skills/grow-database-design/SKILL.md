@@ -3,7 +3,7 @@ name: grow-database-design
 description: "Judgment for Grow Codes database schema design - one schema per owning service, naming, standard columns, PostgreSQL types, foreign keys and cross-service references, indexes, feature coverage and integration tables, built from small files and checked with the node's validator. Use when a claimed node's skillHint is grow-database-design or the user asks about a project's database schema."
 ---
 
-<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-database-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-database-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow database design
 

@@ -40,7 +40,15 @@ async function tryAcquire(file: string): Promise<boolean> {
     await handle.close();
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    const code = (error as NodeJS.ErrnoException).code;
+    // Windows answers EPERM/EBUSY/EACCES while another process is deleting
+    // the same lock file (pending delete): the lock is still busy, retry.
+    if (
+      code === 'EEXIST' ||
+      (process.platform === 'win32' &&
+        (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES'))
+    )
+      return false;
     throw error;
   }
 }

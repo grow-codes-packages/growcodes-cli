@@ -3,7 +3,7 @@ name: grow-prepare-harness
 description: "Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 80 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources."
 ---
 
-<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Prepare this harness for Grow Codes
 
@@ -102,27 +102,37 @@ MCP servers. Tell the user, and continue in the new session.
 
 Verify (step `verify`): `growcodes --version` and `growcodes doctor`. Report what it says.
 
-## 5. Run many jobs at once: `growcodes listen`
+## 5. Run many jobs at once
 
-A workflow step can start many AI nodes at once (up to 80). A chat session works them a few at a
-time; the CLI can run all of them in parallel. When the user wants that, suggest (do not start it
-yourself in the background):
+A workflow step can start many AI nodes at once (up to 80). Without sub-agents a chat works them a
+few at a time. Two ways to run them in parallel:
 
-- `growcodes listen --project <projectId>` (or `--all` for every project). It keeps a live
-  connection to Grow, receives each job the moment it is waiting, claims as many as there are free
-  slots, and starts one local agent per job. Each agent gets the Grow tools through
-  `growcodes mcp`, reads its instructions, works and submits; the listener keeps every job alive
-  and fails a job whose agent stopped without submitting.
-- `--concurrency <1-80>` (default 8): jobs at once. Start small; every job is a full agent run on
-  the user's machine and subscription. A quarter of the slots stay free for swarm sub-tasks; with
-  `--concurrency 1` sub-tasks cannot run in parallel.
+**Sub-agents in this chat (Codex).** If you have no `spawn_agent` tool, ask the user, then add to
+`~/.codex/config.toml` (Windows: `%USERPROFILE%\.codex\config.toml`) and restart Codex:
+
+```toml
+[features.multi_agent_v2]
+enabled = true
+max_concurrent_threads_per_session = 16
+
+[agents]
+max_concurrent_threads_per_session = 16
+```
+
+**`growcodes listen` (any number of local agents).** Suggest it (do not start it yourself):
+
+- `growcodes listen --project <projectId>` (or `--all`). It receives each job over a live
+  connection the moment it waits, claims up to the free slots and starts one local agent per job
+  (Grow tools through `growcodes mcp`); it keeps jobs alive and fails a job whose agent stopped
+  without submitting.
+- `--concurrency <1-80>` (default 8): jobs at once; each is a full agent run on the user's
+  subscription. A quarter of the slots stay free for swarm sub-tasks.
 - Agents run without prompts, limited to the Grow tools and their job folder;
   `--agent-args "<flags>"` replaces those permission flags (ask the user first).
 - `--agent codex` (`codex exec`), `--agent claude` (`claude -p`), or `--agent custom --exec "<cmd>"`
   for any other agent (the prompt arrives on stdin, with `GROW_LEASE_ID` and `GROW_PROJECT_ID`).
   Without `--agent` it uses whichever of Codex and Claude Code is installed.
-- `--dry-run` shows what would run and claims nothing; `--once` exits after the first batch;
-  `--json` prints one JSON line per event.
+- `--dry-run` claims nothing; `--once` exits after one batch; `--json` prints JSON lines.
 - Ctrl+C stops claiming and lets running jobs finish; Ctrl+C again stops them and releases their
   leases.
 

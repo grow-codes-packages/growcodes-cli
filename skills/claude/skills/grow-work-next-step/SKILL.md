@@ -3,7 +3,7 @@ name: grow-work-next-step
 description: 'Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -93,19 +93,18 @@ often starts many AI nodes at once (up to 80): work them **in parallel**.
    `growcodes workflow wait --loop`). It returns the moment work appears, with every claimable lease
    as one batch, oldest first (it never claims); else after the timeout with `timedOut: true`.
 3. Claim the batch with `grow_claim_nodes` (`projectId`, `max` up to 80, or `leaseIds`), then:
-   - With sub-agents (Claude Code, Codex): start one sub-agent per claimed lease, all at once. Tell
-     each its `projectId` and `leaseId` and that the lease is already claimed: it does steps 5 to 9
-     and does not claim. You heartbeat all leases with one `grow_heartbeat_nodes` call (`leaseIds`)
-     every `heartbeatIntervalSeconds`, and stop the sub-agent of any lease listed in `lost`.
+   - With sub-agents (Codex `spawn_agent`, Claude Code `Task`): claim up to your sub-agent limit
+     (Codex: 16 with the Grow setup) and start one sub-agent per claimed lease, all at once. Tell each its `projectId` and `leaseId`
+     and that the lease is already claimed: it does steps 5 to 9 and does not claim. You heartbeat
+     all leases with one `grow_heartbeat_nodes` call (`leaseIds`) every `heartbeatIntervalSeconds`,
+     and stop the sub-agent of any lease listed in `lost`. As sub-agents finish, claim more.
    - Without sub-agents: claim only what you can finish soon; work one by one, heartbeating the
      rest with `grow_heartbeat_nodes`.
-   - Many or long jobs: suggest the user runs `growcodes listen` in a terminal (up to 80 jobs at once
-     with local agents, see the `grow-prepare-harness` skill). Never start it yourself.
-     Report in one line, then go back to 2.
+   - No sub-agents and many jobs: suggest `growcodes listen` or Codex sub-agents
+     (the `grow-prepare-harness` skill). Report in one line, then go back to 2.
 4. Empty wait: call `grow_wait_for_work` again. One wait at a time per project; never poll faster
    (if it returns early without work, pause a few seconds).
-5. After **10 empty waits in a row**, ask the user whether to keep listening. Keep listening only
-   on a yes; otherwise stop.
+5. After **10 empty waits in a row**, ask the user whether to keep listening.
 6. Stop as soon as the user says stop. Release (`grow_release_node`) any lease you claimed and will
    not finish, then say that you stopped listening.
 

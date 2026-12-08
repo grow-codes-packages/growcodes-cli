@@ -4,6 +4,20 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.4.1] - 2026-12-08
+
+### Changed
+
+- Skills pack 1.4.1: listening mode hands each claimed step to its own sub-agent (Codex
+  `spawn_agent`, Claude Code `Task`) up to the app's sub-agent limit, and the prepare skill explains
+  how to turn on Codex sub-agents (`[features.multi_agent_v2]` with 16 threads) so one Codex chat
+  works up to 16 steps at once without a terminal.
+
+### Fixed
+
+- Windows: the login refresh lock no longer fails with `EPERM` when another `growcodes` process is
+  removing the lock file at the same moment (many `growcodes listen` workers).
+
 ## [0.4.0] - 2026-12-08
 
 ### Added

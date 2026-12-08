@@ -2,7 +2,7 @@
 trigger: always_on
 ---
 
-<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-safety.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-safety.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes safety rules
 
