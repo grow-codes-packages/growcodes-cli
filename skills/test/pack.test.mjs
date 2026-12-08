@@ -847,7 +847,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);
     assert.deepEqual(source.tools.cli.listen, []);
     assert.ok(source.tools.cli.workflow.includes('subtasks'));
-    assert.equal(source.version, '1.4.0');
+    assert.match(source.version, /^1\.4\.\d+$/);
   });
 
   it('listening mode works the batch in parallel: claim all, one sub-agent per lease, batch heartbeat, or growcodes listen', () => {
