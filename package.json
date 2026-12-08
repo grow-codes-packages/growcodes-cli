@@ -1,6 +1,6 @@
 {
   "name": "@grow-codes/cli",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Grow Codes CLI: work on Grow Codes projects from your terminal and connect Claude, Codex or Antigravity to Grow Codes",
   "keywords": [
     "grow-codes",

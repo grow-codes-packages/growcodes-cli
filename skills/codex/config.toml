@@ -1,4 +1,4 @@
-# Grow Codes skills pack v1.4.0: add to ~/.codex/config.toml, then run
+# Grow Codes skills pack v1.4.1: add to ~/.codex/config.toml, then run
 #   codex mcp login grow
 # to sign in with OAuth. Without OAuth, create a personal harness token in User Panel,
 # export it as GROWCODES_TOKEN and uncomment bearer_token_env_var.

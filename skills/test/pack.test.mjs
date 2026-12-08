@@ -878,7 +878,9 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('grow-prepare-harness explains growcodes listen (concurrency, agents, dry run, Ctrl+C) in every layout', () => {
     const body = flat(skill('grow-prepare-harness').body);
-    assert.match(body, /## 5\. Run many jobs at once: `growcodes listen`/);
+    assert.match(body, /## 5\. Run many jobs at once/);
+    assert.match(body, /\*\*`growcodes listen`/);
+    assert.match(body, /multi_agent_v2/);
     for (const flag of [
       '--concurrency',
       '--agent codex',

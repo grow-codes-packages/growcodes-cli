@@ -3,7 +3,7 @@ name: grow-project-basics
 description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
