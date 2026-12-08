@@ -88,11 +88,15 @@ export function buildLeasePrompt(
     '',
     `1. Read the task with the Grow MCP tool \`grow_get_node_instructions\` (projectId \`${lease.projectId}\`,`,
     `   leaseId \`${lease.leaseId}\`). The instructions are the authority for the job.${instructionsFile ? ` A copy is in \`${path.basename(instructionsFile)}\` in your working directory.` : ''}`,
-    '2. Do the work with the Grow tools only: the node tools through `grow_call_node_tool`, and the',
-    '   workspace tools (`grow_read_file`, `grow_list_dir`, `grow_search`, `grow_write_file`,',
-    '   `grow_update_file`, `grow_exec`, `grow_git`) on the workspace the instructions name (pass',
-    '   `sandboxId` when it is set). Results go where the instructions say: node tools, workspace',
-    '   files, or the stack.',
+    '2. Do the work with the Grow tools only. Setup is already done: do NOT call',
+    '   `grow_prepare_harness`, `grow_whoami` or `grow_sandbox_ensure`, and do not explore.',
+    '   - If the instructions only ask for an answer (an `outputSchema` and no files to change),',
+    '     write the answer directly; you need no workspace and no other tool.',
+    '   - Use node tools (`grow_call_node_tool`) when the instructions list `nodeTools`.',
+    '   - Use workspace tools (`grow_read_file`, `grow_list_dir`, `grow_search`, `grow_write_file`,',
+    '     `grow_update_file`, `grow_exec`, `grow_git`) only when the instructions name a workspace',
+    '     with a `sandboxId` or a `service:` target; pass that `sandboxId`. Results go where the',
+    '     instructions say: node tools, workspace files, or the stack.',
     swarm
       ? '3. This is swarm work. You may split it into independent sub-tasks with `grow_create_subtasks`\n' +
         '   (one per batch or unit, up to 80 at once); other workers run them in parallel. Collect the\n' +
