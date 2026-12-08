@@ -3,7 +3,7 @@ name: grow-work-next-step
 description: 'Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -15,18 +15,18 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
 ## The loop
 
 0. **Prepare (once per session).** Call `grow_prepare_harness` and follow
-   the `grow-prepare-harness` skill until it returns `ready` or `ready_without_cli`. Project work never
-   waits for the CLI: if the user says no, continue with the MCP tools.
+   the `grow-prepare-harness` skill until it returns `ready` or `ready_without_cli`. Never wait for the
+   CLI: without it, use the MCP tools.
 1. **Access.** `grow_whoami` once per session. Stop and tell the user if access is refused
    (see the `grow-project-basics` skill).
 2. **Status.** `grow_project_status` (`growcodes status`). Note the running runs, the current step
    and the waiting leases.
    - No run and no lease: the step may not be started. Start one with `grow_start_step` only if the
      user asked for it.
-   - A run is waiting at a human gate (features review, System Design approval, database review): the
-     owner must decide in User Panel. Tell the user and stop.
-   - Runs exist but never produce leases: the project's AI executor is probably **Grow**. The owner
-     switches it to **My harness** in User Panel (project, Connect your AI). Do not try to change it.
+   - A run waits at a human gate (features review, design approval, database review): the owner
+     decides in User Panel. Tell the user.
+   - Runs exist but never produce leases: the AI executor is probably **Grow**; the owner switches
+     it to **My harness** in User Panel (Connect your AI).
 3. **List.** `grow_list_claimable_nodes` with status `claimable` (`growcodes workflow nodes`;
    `growcodes workflow next --claim` lists, claims and prints the instructions in one go).
    Oldest first; paged (`limit`, `cursor`, `order`, `parentLeaseId`). Leases with the same `parentLeaseId` are independent
@@ -54,9 +54,9 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
    server agent, depending on the project's settings.
 7. **Work.** Use the workspace tools on `workspace.target`, with paths relative to `rootPath`. Build
    large outputs from small files and scripts; never paste a huge document in one call.
-   - When `workspace.sandboxId` is set, pass it as `sandboxId` on every workspace tool call: the
-     node's files are in that run sandbox, not in the project's default sandbox. Only when it is
-     `null` and the target is `sandbox`, call `grow_sandbox_ensure` first.
+   - Pass `workspace.sandboxId`, when set, as `sandboxId` on every workspace tool call (the node's
+     files are in that run sandbox). Only when it is `null` and the target is `sandbox`, call
+     `grow_sandbox_ensure` first.
    - Read: `grow_list_dir`, `grow_read_file`, `grow_search`.
    - Write: `grow_write_file` (new or fully rewritten files), `grow_update_file` (exact text edits).
    - Run: `grow_exec` (validators, scripts, tests; inspect `exitCode`, not only the call result),
@@ -78,15 +78,14 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
    - `accepted: true`: done. If `nextLeaseId` is set, claim it and go to step 5.
    - `accepted: false` with `errors` (`node_output_invalid`): the lease stays yours. Fix exactly the
      listed `path`s, validate again and resubmit. Never drop required content or weaken it to pass.
-10. **Next.** Go back to step 3. When nothing is claimable but a run is still running, server nodes
-    may be working between AI nodes: check `grow_get_run` or `grow_project_status` every 30 to 60
-    seconds for a few minutes before you stop and report.
+10. **Next.** Go back to step 3. When nothing is claimable but a run is running, server nodes may
+    be working: check `grow_get_run` every 30 to 60 seconds for a few minutes before you report.
 
 ## Listening mode
 
-When the user asks you to listen for Grow work (for example "Listen for Grow work on ... until I say
-stop", the prompt User Panel offers), you do the AI steps the owner starts in User Panel. One step
-often starts many AI nodes at once (up to 80): work them **in parallel**.
+When the user asks you to listen for Grow work (User Panel offers the prompt), you do the AI steps
+the owner starts there. One step often starts many AI nodes at once (up to 80): work them
+**in parallel**.
 
 1. Do steps 0 to 2 of the loop once.
 2. `grow_wait_for_work` with `projectId` (`timeoutSeconds` 1 to 55, default 50;
@@ -104,7 +103,8 @@ often starts many AI nodes at once (up to 80): work them **in parallel**.
      (the `grow-prepare-harness` skill). Report in one line, then go back to 2.
 4. Empty wait: call `grow_wait_for_work` again. One wait at a time per project; never poll faster
    (if it returns early without work, pause a few seconds).
-5. After **10 empty waits in a row**, ask the user whether to keep listening.
+5. Ask whether to keep listening only after **10 empty waits in a row** with no active run
+   (`activeRuns` 0), and never once the user said to listen until they say stop.
 6. Stop as soon as the user says stop. Release (`grow_release_node`) any lease you claimed and will
    not finish, then say that you stopped listening.
 
@@ -113,22 +113,26 @@ listening (see the `grow-safety` skill).
 
 ## Swarm leases and sub-tasks
 
-A lease with runtime `opencode` or `sandbox-agent` (or instructions that list batches, units or
+A lease with runtime `opencode` or `sandbox-agent` (or instructions listing batches, units or
 domains) holds a swarm of work. Split it while you hold it:
 
 1. `grow_create_subtasks` (`projectId`, `leaseId`, `subtasks`: one per batch or unit with `title`,
-   a self-contained `prompt`, `inputs`, optional `outputSchema`; at most 80 per call, 200 per lease;
-   `growcodes workflow subtasks create <leaseId> --file subtasks.json`). Each becomes a lease that
-   other workers claim (your sub-agents, `growcodes listen` slots); unclaimed ones you work yourself.
-2. Keep heartbeating the parent. Collect results with `grow_list_subtasks`
+   a self-contained `prompt`, `inputs`, optional `outputSchema`; ≤80 per call, 200 per lease;
+   `growcodes workflow subtasks create <leaseId> --file subtasks.json`). Other workers (your
+   sub-agents, `growcodes listen` slots) claim them; work unclaimed ones yourself.
+2. When the instructions ask for subagent, reviewer or specialist sessions, run each as a sub-task
+   and use its `leaseId` wherever a session or task ID is asked for (e.g. `taskId` in review.json).
+   Work done without sub-tasks does not count as a session.
+3. Keep heartbeating the parent. Collect results with `grow_list_subtasks`
    (`growcodes workflow subtasks list <leaseId>`) until none is open; redo failed ones.
-3. Write the combined files, then submit the parent with `grow_submit_node_output`.
+4. Write the combined files, then submit the parent with `grow_submit_node_output`.
 
 ## Stopping a run
 
 When the user wants a running workflow stopped:
 
-1. `grow_list_runs` with `status: "active"` (`growcodes workflow runs --active`). Show the runs and agree with the user on the exact `executionId`.
+1. `grow_list_runs` with `status: "active"` (`growcodes workflow runs --active`); agree with the
+   user on the exact `executionId`.
 2. After their yes, `grow_stop_run` with `projectId`, `executionId`, `confirm: true` and a short
    `reason` (`growcodes workflow stop <executionId> --reason <text> --yes`).
 3. The run's open leases are cancelled: stop any work on them, do not submit. The owner can start
