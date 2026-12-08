@@ -2,7 +2,7 @@
 description: 'Build or deepen a Grow Codes project specification with the user. Call grow_review_specification before planning or starting steps; when the level is empty or thin, interview the user one topic at a time with options and examples, summarise and confirm, write the confirmed answers with grow_update_specification and grow_create_feature, then review again. Never invent facts the user did not confirm.'
 ---
 
-<!-- Grow Codes skills pack v1.4.1. Generated from skills/src/skills/grow-brainstorm-specification.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-brainstorm-specification.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Brainstorm the project specification
 

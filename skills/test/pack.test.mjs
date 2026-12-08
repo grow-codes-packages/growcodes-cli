@@ -738,7 +738,11 @@ describe('harness v1.3: runs, listening, specification review', () => {
     assert.match(body, /growcodes workflow wait --loop/);
     assert.match(
       body,
-      /\*\*10 empty waits in a row\*\*, ask the user whether to keep listening/,
+      /only after \*\*10 empty waits in a row\*\* with no active run/,
+    );
+    assert.match(
+      body,
+      /never once the user said to listen until they say stop/,
     );
     assert.match(body, /Stop as soon as the user says stop/);
     assert.match(body, /never poll faster/);

@@ -4,6 +4,14 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.4.2] - 2026-12-08
+
+### Changed
+
+- Skills pack 1.4.2: listening mode no longer asks "keep listening?" while the project has an active
+  run (including a run waiting for you in User Panel) or after you said to listen until you say stop;
+  it asks once after 10 empty waits only when nothing is running.
+
 ## [0.4.1] - 2026-12-08
 
 ### Changed
