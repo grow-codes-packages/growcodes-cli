@@ -119,7 +119,26 @@ export interface HarnessConnectionSummary {
   lastSeenAt: string | null;
   live: boolean;
   revokedAt: string | null;
+  /** Present while the connection listens for work (stream open or a wait in progress). */
+  listening?: HarnessListeningState | null;
 }
+
+/** How a harness connection currently receives work (presence, refreshed every ≤20 s, TTL 75 s). */
+export interface HarnessListeningState {
+  transport: HarnessListenTransport;
+  /** Projects the connection listens to; null = every project it may use. */
+  projectIds: string[] | null;
+  since: string;
+  /** Max leases the client runs at once (1-80), when it says so. */
+  capacity: number | null;
+  /** Leases the client is working on now. */
+  busy: number;
+  clientKind: HarnessClientKind;
+  clientName: string;
+}
+
+/** How a harness receives work: SSE event stream (CLI) or blocking wait (MCP / API long-poll). */
+export type HarnessListenTransport = 'stream' | 'wait';
 
 /** Body of `POST /api/v1/platform/harness/sessions/heartbeat`. */
 export interface HarnessHeartbeatRequest {
@@ -129,6 +148,10 @@ export interface HarnessHeartbeatRequest {
   transport: 'mcp' | 'cli' | 'api';
   projectId?: string;
   mcpSessionId?: string;
+  /** CLI listener: max leases it runs at once (1-80). */
+  capacity?: number;
+  /** CLI listener: leases it works on now. */
+  busy?: number;
 }
 
 /** Project executor configuration (per project, overridable per workflow/step). */
@@ -186,6 +209,8 @@ export interface HarnessNodeLease {
   stepKey: string | null;
   /** Set for swarm sub-tasks: the lease of the parent swarm node. */
   parentLeaseId: string | null;
+  /** `agent`, `opencode`, `sandbox-agent`, `decision` or `subtask`. */
+  runtime?: HarnessLeaseRuntime;
   status: HarnessLeaseStatus;
   attempt: number;
   holder: HarnessLeaseHolder | null;
@@ -197,6 +222,10 @@ export interface HarnessNodeLease {
   /** Last validation errors from a rejected submission. */
   lastErrors: HarnessOutputError[] | null;
 }
+
+/** What kind of work a lease holds. */
+export type HarnessLeaseRuntime =
+  'agent' | 'opencode' | 'sandbox-agent' | 'decision' | 'subtask';
 
 /** Workspace a lease works in (sandbox of the run, or a stack VM service). */
 export type HarnessWorkspaceTarget = 'sandbox' | `service:${string}`;
@@ -251,13 +280,15 @@ export interface HarnessNodeToolCallResult {
 
 /** Tools that can never be bridged to a harness, whatever the node allows. */
 export const HARNESS_NODE_TOOL_DENY_PATTERNS: readonly RegExp[] = [
-  /publish/i,
-  /domain/i,
+  // Publishing and DNS/custom-domain management stay panel-only.
+  /(^|[_-])publish/i,
+  /(^|[_-])(dns|custom)[_-]?domain/i,
+  /(^|[_-])(add|remove|verify|connect|attach|delete)[_-]domain([_-]|$)/i,
   /billing/i,
   /secret/i,
   /credential/i,
-  /member/i,
-  /delete_project/i,
+  /(^|[_-])(invite|add|remove|update)[_-](team[_-])?member/i,
+  /delete[_-]project/i,
 ];
 
 /** One validation error of a submitted node output. */
@@ -375,6 +406,10 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_stop_run',
   'grow_wait_for_work',
   'grow_review_specification',
+  'grow_claim_nodes',
+  'grow_heartbeat_nodes',
+  'grow_create_subtasks',
+  'grow_list_subtasks',
 ] as const;
 
 /** One public Grow MCP tool name. */
@@ -576,4 +611,159 @@ export interface SpecificationReview {
   };
   /** Whether the Describe journey phase is complete. */
   describeDone: boolean;
+}
+
+/* ---------------------------------------------------------------------------
+ * v1.4 (MCP 1.4.0): push delivery, batch claim, swarm sub-tasks, listening.
+ * ------------------------------------------------------------------------- */
+
+/** Most leases one client may hold or claim in one call. */
+export const HARNESS_MAX_PARALLEL_LEASES = 80;
+
+/** Type of a lease event. */
+export type HarnessLeaseEventType =
+  'lease.claimable' | 'lease.claimed' | 'lease.closed';
+
+/**
+ * Server-sent events of `GET /api/v1/platform/harness/events` (`streamHarnessEvents`).
+ * SSE `event:` names: `ready` (once, {@link HarnessEventStreamReady}), `snapshot`
+ * ({@link HarnessEventSnapshot}, on connect), `lease` ({@link HarnessStreamLeaseEvent}),
+ * `run` ({@link HarnessStreamRunEvent}), `ping` (every 20 s, comment line), `bye` (server closes;
+ * reconnect, refreshing the token first).
+ */
+export const HARNESS_EVENT_STREAM = {
+  path: '/api/v1/platform/harness/events',
+  pingSeconds: 20,
+  maxStreamSeconds: 15 * 60,
+  retryMs: 3000,
+} as const;
+
+/** `ready` event: the stream is open. */
+export interface HarnessEventStreamReady {
+  connectionId: string | null;
+  projectIds: string[] | null;
+  serverTime: string;
+}
+
+/** `snapshot` event, sent on connect. */
+export interface HarnessEventSnapshot {
+  /** Claimable leases (oldest first) and leases this credential holds, per subscribed project. */
+  leases: HarnessNodeLease[];
+}
+
+/** `lease` event: one lease changed. */
+export interface HarnessStreamLeaseEvent {
+  type: HarnessLeaseEventType;
+  at: string;
+  projectId: string;
+  lease: {
+    leaseId: string;
+    parentLeaseId: string | null;
+    attempt: number;
+    status: HarnessLeaseStatus;
+    runtime: HarnessLeaseRuntime;
+    workflowExecutionId: string;
+    workflowId: string;
+    workflowName: string;
+    nodeId: string;
+    nodeLabel: string;
+    stepKey: string | null;
+    createdAt: string;
+    expiresAt: string | null;
+    /** Whether this credential holds the lease. */
+    mine: boolean;
+  };
+}
+
+/** `run` event: a run stopped or finished. */
+export interface HarnessStreamRunEvent {
+  type: 'run.stopped' | 'run.finished';
+  at: string;
+  projectId: string;
+  executionId: string;
+  status: string;
+}
+
+/** Body of `POST .../harness/nodes/claim-batch` (`claimHarnessNodes`). */
+export interface HarnessClaimBatchRequest {
+  /** How many claimable leases to take, oldest first (1-80). */
+  max: number;
+  /** Only these leases (optional). */
+  leaseIds?: string[];
+  /** Also claim swarm sub-tasks (default true). */
+  includeSubtasks?: boolean;
+}
+
+/** Answer of a batch claim. */
+export interface HarnessClaimBatchResult {
+  claimed: HarnessClaimResult[];
+  /** Claimable leases left in the project after this claim. */
+  remaining: number;
+}
+
+/** Body of `POST .../harness/nodes/heartbeat-batch` (`heartbeatHarnessNodes`). */
+export interface HarnessHeartbeatBatchRequest {
+  leaseIds: string[];
+}
+
+/** Answer of a batch heartbeat. */
+export interface HarnessHeartbeatBatchResult {
+  ok: string[];
+  /** Leases that are no longer held (cancelled, expired, taken back): stop working on them. */
+  lost: Array<{ leaseId: string; status: HarnessLeaseStatus | 'not_found' }>;
+}
+
+/** Query of the paged lease list (`listHarnessNodes`). */
+export interface HarnessLeasePageQuery {
+  status?: 'claimable' | 'claimed' | 'open' | 'all';
+  /** 1-100, default 50. */
+  limit?: number;
+  /** Opaque cursor from the previous page. */
+  cursor?: string;
+  /** Default `asc` (oldest first) for claimable, `desc` otherwise. */
+  order?: 'asc' | 'desc';
+  parentLeaseId?: string;
+}
+
+/** One page of leases. */
+export interface HarnessLeaseListPage {
+  leases: HarnessNodeLease[];
+  nextCursor: string | null;
+}
+
+/** One sub-task a swarm lease holder splits its work into. */
+export interface HarnessSubtaskSpec {
+  /** Short label shown in the panel (≤120 chars). */
+  title: string;
+  /** Full instructions for the worker (≤64 KiB). */
+  prompt: string;
+  /** Optional JSON Schema the worker output must satisfy. */
+  outputSchema?: Record<string, unknown> | null;
+  /** Free data for the worker (≤256 KiB JSON). */
+  inputs?: Record<string, unknown>;
+}
+
+/** Body of `POST .../harness/nodes/:leaseId/subtasks` (`createHarnessSubtasks`). Max 80 per call, 200 per parent. */
+export interface HarnessCreateSubtasksRequest {
+  subtasks: HarnessSubtaskSpec[];
+}
+
+/** Answer of `createHarnessSubtasks`. */
+export interface HarnessCreateSubtasksResult {
+  subtasks: HarnessNodeLease[];
+}
+
+/** One sub-task with its result, as read by the parent holder (`listHarnessSubtasks`). */
+export interface HarnessSubtaskState {
+  lease: HarnessNodeLease;
+  title: string;
+  /** Submitted output once accepted. */
+  output: string | null;
+}
+
+/** Answer of `listHarnessSubtasks`. */
+export interface HarnessSubtaskList {
+  parentLeaseId: string;
+  subtasks: HarnessSubtaskState[];
+  counts: { open: number; accepted: number; failed: number; cancelled: number };
 }

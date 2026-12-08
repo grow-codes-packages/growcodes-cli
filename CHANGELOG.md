@@ -4,6 +4,60 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.4.0] - 2026-12-08
+
+### Added
+
+- `growcodes listen [--project <id> | --all] [--concurrency 1-80] [--agent codex|claude|custom] [--exec "<cmd>"] [--agent-args "<flags>"] [--model <name>] [--workdir <dir>] [--once] [--keep-files] [--dry-run] [--json]`:
+  receives Grow AI work over a live event stream (`GET /api/v1/platform/harness/events`,
+  server-sent events; reconnects with jittered backoff from 1 to 30 seconds, refreshes the login
+  before reconnecting, falls back to the `nodes/wait` long-poll when the stream is not available),
+  claims waiting leases in one batch up to the free slots (`claim-batch`), and starts one local
+  agent per lease (`codex exec --json`, `claude -p --output-format stream-json`, or a custom command
+  with the prompt on stdin and `GROW_LEASE_ID`, `GROW_PROJECT_ID`, `GROW_API_URL`, `GROW_MCP_URL`).
+  Agents reach Grow through `growcodes mcp`. One batch heartbeat (`heartbeat-batch`) keeps every
+  running lease alive; an agent whose lease was cancelled, expired or taken back is stopped; a lease
+  whose agent exited without submitting is failed with the exit code and a redacted stderr tail.
+  Session heartbeats report `capacity` and `busy`. Ctrl+C stops claiming and lets running agents
+  finish; a second Ctrl+C stops them and releases their leases. Live status line in a terminal,
+  JSON lines with `--json`.
+  Agents run without prompts but confined: Codex with `-s workspace-write`,
+  `approval_policy='never'`, the job folder trusted for that run and the Grow MCP tools approved;
+  Claude Code with `--permission-mode dontAsk` and only `mcp__grow__*` plus Read/Edit/Write under
+  the job folder allowed. `--agent-args "<flags>"` replaces these permission flags. Swarm sub-tasks
+  are claimed first (by lease id) and regular leases use at most
+  `concurrency - ceil(concurrency / 4)` slots, so parents waiting on sub-tasks cannot fill every
+  slot (`--concurrency 1`: the one slot takes either kind).
+- `growcodes workflow subtasks create <leaseId> --file <json|->` and
+  `growcodes workflow subtasks list <leaseId>`: split a swarm lease into sub-tasks (at most 80 per
+  call) and read their state and accepted outputs.
+- Skills pack 1.4.0:
+  - `grow-work-next-step`: listening mode works every waiting lease in parallel (claim the batch
+    with `grow_claim_nodes`, one sub-agent per lease, one `grow_heartbeat_nodes` call for all, or
+    `growcodes listen` for many jobs); new section on swarm leases and sub-tasks
+    (`grow_create_subtasks`, `grow_list_subtasks`).
+  - `grow-prepare-harness`: new section "Run many jobs at once: `growcodes listen`".
+  - `grow-project-basics`, the Codex `AGENTS.md` block and the Claude plugin README point to it.
+- Harness contract snapshot v1.4: the MCP tools `grow_claim_nodes`, `grow_heartbeat_nodes`,
+  `grow_create_subtasks` and `grow_list_subtasks` (51 tools), `HARNESS_MAX_PARALLEL_LEASES` (80),
+  the event stream (`HARNESS_EVENT_STREAM` and the `ready`, `snapshot`, `lease`, `run` payloads),
+  batch claim and heartbeat, the paged lease list, sub-tasks, `runtime` on leases, `capacity` and
+  `busy` on the session heartbeat, the listening state of a connection, and the narrowed node-tool
+  deny list.
+- Routes: `GET /harness/events`, `POST .../harness/nodes/claim-batch`,
+  `POST .../harness/nodes/heartbeat-batch`, `GET` and `POST .../harness/nodes/{leaseId}/subtasks`
+  (listed as pending until the Platform publishes them).
+
+### Changed
+
+- `growcodes workflow wait` listens on the event stream when it is available and returns every
+  claimable lease as one batch (one second after the first one appears); `--poll` keeps the
+  long-poll. The result has `transport: "stream"` or `"poll"`.
+- OAuth token refresh is serialised across processes with a lock file under the config folder, and
+  the stored credential is read again under the lock: when many `growcodes` processes share one
+  login (the agents of `growcodes listen`), only one refreshes and the others use its new token,
+  so a rotated refresh token is never reused.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
@@ -92,6 +146,7 @@ First public release.
 - Checksum-verifying installers (`install.sh`, `install.ps1`) with a fallback to GitHub Releases.
 - Releases on npm (with provenance), GitHub Releases and `https://downloads.grow.codes/cli/`.
 
+[0.4.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.4.0
 [0.3.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.3.0
 [0.2.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.2.0
 [0.1.0]: https://github.com/grow-codes-packages/growcodes-cli/releases/tag/v0.1.0

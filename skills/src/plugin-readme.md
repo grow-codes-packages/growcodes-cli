@@ -17,8 +17,10 @@ a stack service, without SSH.
 
 Ask Claude to "work on the next step of my Grow project", or run `/grow-codes:grow-work-next-step`.
 To have Claude pick up AI steps you start in User Panel, ask it to "listen for Grow work on my
-project"; it waits for them and keeps listening until you say stop. When your specification is
-still thin, ask it to brainstorm the specification with you first.
+project"; it waits for them, works the waiting jobs in parallel with sub-agents and keeps listening
+until you say stop. To run many jobs at once (up to 80) with local agents, run
+`growcodes listen --project <id>` in a terminal. When your specification is still thin, ask it to
+brainstorm the specification with you first.
 Set the project's AI executor to **My harness** in User Panel (project, Connect your AI) so its
 workflow nodes wait for Claude.
 

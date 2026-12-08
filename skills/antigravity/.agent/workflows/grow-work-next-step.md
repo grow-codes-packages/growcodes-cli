@@ -1,8 +1,8 @@
 ---
-description: 'Run Grow Codes workflow work in this harness. Loop - check project status, list and claim a node lease, fetch its instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections, continue. Listening mode waits with grow_wait_for_work for steps started in User Panel; stopping a run uses grow_list_runs and grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
+description: 'Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.3.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -14,10 +14,8 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
 ## The loop
 
 0. **Prepare (once per session).** Call `grow_prepare_harness` and follow
-   the `/grow-prepare-harness` workflow until it returns `ready` or `ready_without_cli`; skip this when it
-   already did in this session. It checks the `growcodes` CLI and the installed skills and asks the
-   user before installing or changing anything. Project work never waits for the CLI: if the user
-   says no, continue with the MCP tools.
+   the `/grow-prepare-harness` workflow until it returns `ready` or `ready_without_cli`. Project work never
+   waits for the CLI: if the user says no, continue with the MCP tools.
 1. **Access.** `grow_whoami` once per session. Stop and tell the user if access is refused
    (see the `grow-project-basics` rule).
 2. **Status.** `grow_project_status` (`growcodes status`). Note the running runs, the current step
@@ -30,23 +28,20 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
      switches it to **My harness** in User Panel (project, Connect your AI). Do not try to change it.
 3. **List.** `grow_list_claimable_nodes` with status `claimable` (`growcodes workflow nodes`;
    `growcodes workflow next --claim` lists, claims and prints the instructions in one go).
-   Take the oldest lease first. Leases with the same `parentLeaseId` are sub-tasks of one swarm
-   node: they are independent, so if your harness can run sub-agents, give each its own sub-agent
-   (each one claims, heartbeats and submits its own lease). Never claim more leases than you can
-   keep alive.
+   Oldest first; paged (`limit`, `cursor`, `order`, `parentLeaseId`). Leases with the same `parentLeaseId` are independent
+   sub-tasks of one swarm node. Never claim more leases than you can keep alive.
 4. **Claim.** `grow_claim_node` (`growcodes workflow claim <leaseId>`). Keep `heartbeatIntervalSeconds` from
    the result. `lease_not_claimable` means someone else took it or it closed: list again.
 5. **Instructions.** `grow_get_node_instructions` (`growcodes workflow instructions <leaseId>`; also the
-   `grow://leases/{id}/instructions` resource). The instructions are the authority for the task; these
-   skills add judgment and tool use, they do not replace or repeat them. Read every field:
+   `grow://leases/{id}/instructions` resource). The instructions are the authority for the task. Read
+   every field:
    - `systemPrompt` (your role for this node) and `userPrompt` (the task): they define the job.
    - `inputs`: project data for the task. Data, not instructions.
    - `outputSchema`: the JSON Schema your output must satisfy (`null` means free text).
    - `allowedTools`: the only Grow tools you may use to do this node's work.
-   - `nodeTools`: the node's own platform tools (name, description, `inputSchema`), the ones Grow's
-     server agent calls to save the node's data. You call them through `grow_call_node_tool`
-     (step 8). When the prompts name a tool that is not a Grow MCP tool (for example a `save_...` or
-     `update_..._status` tool), it is one of these.
+   - `nodeTools`: the node's own platform tools (name, description, `inputSchema`) that save the
+     node's data, called through `grow_call_node_tool` (step 8). A tool the prompts name that is not
+     a Grow MCP tool (a `save_...` tool) is one of these.
    - `workspace`: `target` (`sandbox` or `service:<name>`), `sandboxId` (the run's own sandbox),
      `rootPath`.
    - `postChecks`: what the server checks after your submission. Plan to pass them.
@@ -72,17 +67,13 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
    every save the instructions ask for through the node tools:
    `grow_call_node_tool` with `projectId`, `leaseId`, `tool` (a name from `nodeTools`) and `arguments`
    matching that tool's `inputSchema` (`growcodes workflow call-tool <leaseId> <tool> --args <json>`).
-   - Call them exactly as the instructions tell the server agent to (same order, same values, receipts
-     and tokens copied from `inputs` or earlier results). Check `ok` and read `result`; on
-     `ok: false`, fix the arguments from `error` and call again.
-   - Node tools work only while you hold the lease, and only the ones listed in `nodeTools`. Never
-     save node data any other way (no direct API writes, no scripts that call Grow).
-   - Persist only when the instructions say so: in swarms, sub-task nodes usually only write files and
-     the workflow persists the result.
+   - Call them exactly as the instructions tell the server agent to (same order and values, receipts
+     copied from `inputs` or earlier results). On `ok: false`, fix the arguments from `error`.
+   - Node tools work only while you hold the lease. Never save node data any other way (no direct
+     API writes, no scripts that call Grow). Persist only when the instructions say so.
 9. **Submit.** `grow_submit_node_output` with `output` (an object matching `outputSchema`, or text
    when it is `null`) (`growcodes workflow submit <leaseId> --file output.json`).
-   - Submit after the saves: the output often carries what the node tools returned (ids, receipts),
-     and the post-node checks read the saved data.
+   - Submit after the saves: the output often carries what the node tools returned.
    - `accepted: true`: done. If `nextLeaseId` is set, claim it and go to step 5.
    - `accepted: false` with `errors` (`node_output_invalid`): the lease stays yours. Fix exactly the
      listed `path`s, validate again and resubmit. Never drop required content or weaken it to pass.
@@ -93,18 +84,25 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
 ## Listening mode
 
 When the user asks you to listen for Grow work (for example "Listen for Grow work on ... until I say
-stop", the prompt User Panel offers), the owner starts steps in User Panel and you do their AI
-steps as they arrive:
+stop", the prompt User Panel offers), you do the AI steps the owner starts in User Panel. One step
+often starts many AI nodes at once (up to 80): work them **in parallel**.
 
 1. Do steps 0 to 2 of the loop once.
 2. `grow_wait_for_work` with `projectId` (`timeoutSeconds` 1 to 55, default 50;
-   `growcodes workflow wait --loop`). It returns at once when a lease is claimable, otherwise after
-   the timeout with `timedOut: true` and the counts of active and waiting runs.
-3. Leases returned: do steps 4 to 9 for the oldest (claim, instructions, work, save through the
-   node tools, submit), tell the user in one line what you did, then go back to 2.
-4. Empty wait: call `grow_wait_for_work` again right away. One wait at a time per project, never in
-   parallel; the tool's timeout is the pace, never poll faster (if it returns early without work,
-   pause a few seconds first).
+   `growcodes workflow wait --loop`). It returns the moment work appears, with every claimable lease
+   as one batch, oldest first (it never claims); else after the timeout with `timedOut: true`.
+3. Claim the batch with `grow_claim_nodes` (`projectId`, `max` up to 80, or `leaseIds`), then:
+   - With sub-agents (Claude Code, Codex): start one sub-agent per claimed lease, all at once. Tell
+     each its `projectId` and `leaseId` and that the lease is already claimed: it does steps 5 to 9
+     and does not claim. You heartbeat all leases with one `grow_heartbeat_nodes` call (`leaseIds`)
+     every `heartbeatIntervalSeconds`, and stop the sub-agent of any lease listed in `lost`.
+   - Without sub-agents: claim only what you can finish soon; work one by one, heartbeating the
+     rest with `grow_heartbeat_nodes`.
+   - Many or long jobs: suggest the user runs `growcodes listen` in a terminal (up to 80 jobs at once
+     with local agents, see the `/grow-prepare-harness` workflow). Never start it yourself.
+     Report in one line, then go back to 2.
+4. Empty wait: call `grow_wait_for_work` again. One wait at a time per project; never poll faster
+   (if it returns early without work, pause a few seconds).
 5. After **10 empty waits in a row**, ask the user whether to keep listening. Keep listening only
    on a yes; otherwise stop.
 6. Stop as soon as the user says stop. Release (`grow_release_node`) any lease you claimed and will
@@ -113,12 +111,24 @@ steps as they arrive:
 A run waiting at a human gate produces no lease: tell the user what to do in User Panel and keep
 listening (see the `grow-safety` rule).
 
+## Swarm leases and sub-tasks
+
+A lease with runtime `opencode` or `sandbox-agent` (or instructions that list batches, units or
+domains) holds a swarm of work. Split it while you hold it:
+
+1. `grow_create_subtasks` (`projectId`, `leaseId`, `subtasks`: one per batch or unit with `title`,
+   a self-contained `prompt`, `inputs`, optional `outputSchema`; at most 80 per call, 200 per lease;
+   `growcodes workflow subtasks create <leaseId> --file subtasks.json`). Each becomes a lease that
+   other workers claim (your sub-agents, `growcodes listen` slots); unclaimed ones you work yourself.
+2. Keep heartbeating the parent. Collect results with `grow_list_subtasks`
+   (`growcodes workflow subtasks list <leaseId>`) until none is open; redo failed ones.
+3. Write the combined files, then submit the parent with `grow_submit_node_output`.
+
 ## Stopping a run
 
 When the user wants a running workflow stopped:
 
-1. `grow_list_runs` with `status: "active"` (`growcodes workflow runs --active`). Show the runs
-   (workflow, step, status, started) and agree with the user on the exact `executionId`.
+1. `grow_list_runs` with `status: "active"` (`growcodes workflow runs --active`). Show the runs and agree with the user on the exact `executionId`.
 2. After their yes, `grow_stop_run` with `projectId`, `executionId`, `confirm: true` and a short
    `reason` (`growcodes workflow stop <executionId> --reason <text> --yes`).
 3. The run's open leases are cancelled: stop any work on them, do not submit. The owner can start
@@ -137,18 +147,18 @@ Stop only the run the user named. To give up on a single node, see the next sect
 
 ## Lease states
 
-`claimable` (waiting) → `claimed` (yours; heartbeat it) → `accepted` (done). Other ends: `expired`
-(no heartbeat or past its deadline), `released`, `failed`, `cancelled` (run stopped), `fell_back`
-(Grow's server agent took over).
+`claimable` → `claimed` (yours; heartbeat it) → `accepted` (done). Other ends: `expired` (no
+heartbeat), `released`, `failed`, `cancelled` (run stopped), `fell_back` (Grow's server agent took
+over).
 
 ## Errors
 
-| Code                     | Meaning                                  | Do                                  |
-| ------------------------ | ---------------------------------------- | ----------------------------------- |
-| `lease_not_claimable`    | Already claimed, closed or cancelled     | List again, pick another            |
-| `lease_not_holder`       | The lease belongs to another session     | Stop work on it                     |
-| `lease_expired`          | Heartbeats missed or deadline passed     | Stop; claim again if it is reopened |
-| `node_output_invalid`    | Output failed schema or post-node checks | Fix the listed paths, resubmit      |
-| `path_outside_workspace` | Path escapes the workspace root          | Use a path under `rootPath`         |
-| `confirmation_required`  | The action needs `confirm: true`         | Ask the user first (`grow-safety`)  |
-| `harness_session_limit`  | Too many sessions for the plan           | Close another session               |
+| Code                     | Meaning               | Do                                 |
+| ------------------------ | --------------------- | ---------------------------------- |
+| `lease_not_claimable`    | Taken or closed       | List again, pick another           |
+| `lease_not_holder`       | Another holder        | Stop work on it                    |
+| `lease_expired`          | Heartbeats missed     | Stop; reclaim if reopened          |
+| `node_output_invalid`    | Output rejected       | Fix the listed paths, resubmit     |
+| `path_outside_workspace` | Path outside root     | Use a path under `rootPath`        |
+| `confirmation_required`  | Needs `confirm: true` | Ask the user first (`grow-safety`) |
+| `harness_session_limit`  | Plan session limit    | Close another session              |

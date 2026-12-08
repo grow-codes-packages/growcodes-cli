@@ -49,8 +49,8 @@ Every release is also on [GitHub Releases](https://github.com/grow-codes-package
 with the npm tarball, `SHA256SUMS` and both installers. To verify by hand:
 
 ```sh
-curl -fsSLO https://downloads.grow.codes/cli/0.3.0/grow-codes-cli-0.3.0.tgz
-curl -fsSLO https://downloads.grow.codes/cli/0.3.0/SHA256SUMS
+curl -fsSLO https://downloads.grow.codes/cli/0.4.0/grow-codes-cli-0.4.0.tgz
+curl -fsSLO https://downloads.grow.codes/cli/0.4.0/SHA256SUMS
 sha256sum -c SHA256SUMS        # macOS: shasum -a 256 -c SHA256SUMS
 ```
 
@@ -139,16 +139,72 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 
 ## Commands
 
-| Area              | Commands                                                                                                                                |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                               |
-| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update]`, `plan <entity>`, `logo set <file>`                     |
-| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                     |
-| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                       |
-| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                      |
-| Workflows         | `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool` |
-| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                               |
-| Maintenance       | `doctor`, `update`                                                                                                                      |
+| Area              | Commands                                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                                                   |
+| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update]`, `plan <entity>`, `logo set <file>`                                         |
+| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                                         |
+| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                           |
+| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                          |
+| Workflows         | `listen`, `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool\|subtasks` |
+| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                                                   |
+| Maintenance       | `doctor`, `update`                                                                                                                                          |
+
+### Run AI work on your machine: `growcodes listen`
+
+When a project's AI executor is **My harness**, every AI step of its workflows waits for your AI.
+A single step can start many AI nodes at once. `growcodes listen` receives them the moment they are
+waiting and runs up to 80 at once, each with its own local agent:
+
+```sh
+growcodes listen --project <projectId>                 # Codex or Claude Code, whichever is installed
+growcodes listen --all --concurrency 20 --agent claude  # every project, 20 jobs at once
+growcodes listen --agent custom --exec "./my-agent.sh"  # any agent: prompt on stdin, GROW_LEASE_ID set
+growcodes listen --dry-run                              # show what would run, claim nothing
+```
+
+How it works:
+
+- It keeps one live connection to Grow (server-sent events on `/api/v1/platform/harness/events`)
+  and falls back to long-polling when the connection is not available.
+- When jobs are waiting and slots are free, it claims them in one batch and starts one agent per job
+  in `<workdir>/<leaseId>/` (`PROMPT.md`, `instructions.json`, `mcp.json`, `agent.log`; default
+  workdir: `listen/` in the CLI config folder, private to you). Codex runs as
+  `codex exec --json --skip-git-repo-check -C <dir> -c mcp_servers.grow.… -`, Claude Code as
+  `claude -p --output-format stream-json --verbose --mcp-config <dir>/mcp.json --strict-mcp-config …`;
+  the prompt arrives on stdin. Each agent reaches Grow through `growcodes mcp` with your login,
+  reads its instructions, works with the Grow tools and submits.
+- The listener heartbeats all running jobs in one call, stops an agent whose job was cancelled or
+  expired, and fails a job whose agent exited without submitting (with the exit code and the end of
+  its stderr, secrets removed). Folders of accepted jobs are removed unless `--keep-files`.
+- `--concurrency 1-80` (default 8), `--model <name>` for Codex or Claude Code, `--once` (exit after
+  the first batch; exit code 1 when a job failed), `--json` (one JSON line per event).
+- Ctrl+C stops claiming, releases jobs that have not started and lets running agents finish; Ctrl+C
+  again stops the agents and releases their jobs. User Panel shows the CLI as listening.
+
+Every job is a full agent run on your machine and your AI subscription: start with a small
+`--concurrency`.
+
+Permissions: nobody is there to answer prompts, so each agent runs without prompts but confined to
+the Grow tools and its job folder:
+
+- Codex: `-s workspace-write` (commands write only in the job folder), `-c approval_policy='never'`
+  (a refused action goes back to the model), the job folder trusted for this run only, and the Grow
+  server's tools approved (`mcp_servers.grow.default_tools_approval_mode='approve'`).
+- Claude Code: `--allowedTools mcp__grow__* Read(./**) Edit(./**) Write(./**)` and
+  `--permission-mode dontAsk` (anything else is denied without a prompt).
+- `--agent-args "<flags>"` replaces these permission flags (for example
+  `--agent-args "-s read-only -c approval_policy='never'"`); keep the Grow tools allowed.
+
+Swarm sub-tasks get priority: leases that are not sub-tasks use at most
+`concurrency - ceil(concurrency / 4)` slots, so a parent waiting on its own sub-tasks always leaves
+room for them. With `--concurrency 1` the single slot takes either kind, so a swarm's sub-tasks
+cannot run in parallel; use 2 or more for swarm steps.
+
+Swarm jobs can be split into sub-tasks that other workers (for example other listener slots) pick
+up: `growcodes workflow subtasks create <leaseId> --file subtasks.json` and
+`growcodes workflow subtasks list <leaseId>` (the agents use the MCP tools `grow_create_subtasks`
+and `grow_list_subtasks`).
 
 ### Runs, listening for work and the specification review
 
@@ -161,9 +217,10 @@ growcodes spec review                            # completeness score, missing t
 ```
 
 `workflow stop` stops the run and cancels its open harness leases (the step can be started again
-in User Panel). `workflow wait` long-polls the Platform (`--timeout 1-55` seconds, default 50) and
-returns as soon as a lease of a step whose AI executor is **My harness** can be claimed; it never
-claims, so continue with `growcodes workflow claim <leaseId>`. `--loop --max-waits <n>` gives up
+in User Panel). `workflow wait` listens on the live event stream (or long-polls with `--poll`, and
+when the stream is not available; `--timeout 1-55` seconds, default 50) and returns every claimable
+lease of a step whose AI executor is **My harness** as one batch as soon as work appears; it never
+claims, so continue with `growcodes workflow claim <leaseId>` or let `growcodes listen` run them. `--loop --max-waits <n>` gives up
 after `n` empty waits. `spec review` is a deterministic check (no AI) of eight topics: problem and
 audience, core features, user roles, data and integrations, platforms, monetization, constraints
 and success metrics.

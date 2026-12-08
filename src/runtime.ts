@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nodeAgentSpawner, type AgentSpawner } from './listen/agents.js';
 import type { PathEnv } from './paths.js';
 
 /** Result of running a subprocess. */
@@ -70,6 +71,13 @@ export interface Runtime extends PathEnv {
   scriptPath: string;
   /** Root of the installed package (contains `skills/`). */
   packageRoot: string;
+  /** Starts the local agents of `growcodes listen` (absent in tests that do not need it). */
+  agentSpawner?: AgentSpawner;
+  /**
+   * Calls `handler` on Ctrl+C (SIGINT) and SIGTERM until the returned function
+   * is called. While subscribed, the default "exit on Ctrl+C" is off.
+   */
+  onInterrupt?(handler: () => void): () => void;
 }
 
 /**
@@ -208,6 +216,17 @@ export function createNodeRuntime(): Runtime {
     execPath: process.execPath,
     scriptPath: path.join(packageRoot, 'bin', 'growcodes.js'),
     packageRoot,
+    agentSpawner: nodeAgentSpawner(process.platform, (command) =>
+      whichSync(command, env, process.platform),
+    ),
+    onInterrupt(handler) {
+      process.on('SIGINT', handler);
+      process.on('SIGTERM', handler);
+      return () => {
+        process.off('SIGINT', handler);
+        process.off('SIGTERM', handler);
+      };
+    },
   };
 }
 

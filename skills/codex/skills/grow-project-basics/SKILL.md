@@ -3,7 +3,7 @@ name: grow-project-basics
 description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.3.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
@@ -92,6 +92,7 @@ Read only what the task needs; lists can be large, so use filters and pagination
 | Thin or empty specification, describe the idea           | `grow-brainstorm-specification` |
 | Run workflow nodes in your harness (claim, work, submit) | `grow-work-next-step`           |
 | Listen for work started in User Panel, stop a run        | `grow-work-next-step`           |
+| Run many waiting jobs at once (`growcodes listen`)       | `grow-prepare-harness`          |
 | System Design nodes, service boundaries                  | `grow-system-design`            |
 | Database schema design nodes                             | `grow-database-design`          |
 | Writing or fixing code in the sandbox or a stack service | `grow-implement-code`           |

@@ -90,6 +90,10 @@ export interface HarnessHeartbeatRequest {
   transport: 'mcp' | 'cli' | 'api';
   projectId?: string;
   mcpSessionId?: string;
+  /** CLI listener: max leases it runs at once (1-80). */
+  capacity?: number;
+  /** CLI listener: leases it works on now. */
+  busy?: number;
 }
 
 /** Lease lifecycle. */
@@ -130,6 +134,7 @@ export interface HarnessNodeLease {
   nodeLabel: string;
   stepKey: string | null;
   parentLeaseId: string | null;
+  runtime?: HarnessLeaseRuntime;
   status: HarnessLeaseStatus;
   attempt: number;
   holder: HarnessLeaseHolder | null;
@@ -140,6 +145,10 @@ export interface HarnessNodeLease {
   updatedAt: string;
   lastErrors: HarnessOutputError[] | null;
 }
+
+/** What kind of work a lease holds. */
+export type HarnessLeaseRuntime =
+  'agent' | 'opencode' | 'sandbox-agent' | 'decision' | 'subtask';
 
 /** Workspace a lease works in (sandbox of the run, or a stack VM service). */
 export type HarnessWorkspaceTarget = 'sandbox' | `service:${string}`;
@@ -242,6 +251,121 @@ export interface HarnessWaitForWorkResult {
   timedOut: boolean;
   activeRuns: number;
   waitingForHarness: number;
+}
+
+/** Most leases one client may hold or claim in one call. */
+export const HARNESS_MAX_PARALLEL_LEASES = 80;
+
+/** Type of a lease event. */
+export type HarnessLeaseEventType =
+  'lease.claimable' | 'lease.claimed' | 'lease.closed';
+
+/** Harness event stream (`GET /api/v1/platform/harness/events`, server-sent events). */
+export const HARNESS_EVENT_STREAM = {
+  path: '/api/v1/platform/harness/events',
+  pingSeconds: 20,
+  maxStreamSeconds: 15 * 60,
+  retryMs: 3000,
+} as const;
+
+/** `ready` event of the harness event stream. */
+export interface HarnessEventStreamReady {
+  connectionId: string | null;
+  projectIds: string[] | null;
+  serverTime: string;
+}
+
+/** `snapshot` event: claimable leases (oldest first) and leases this credential holds. */
+export interface HarnessEventSnapshot {
+  leases: HarnessNodeLease[];
+}
+
+/** `lease` event: one lease changed. */
+export interface HarnessStreamLeaseEvent {
+  type: HarnessLeaseEventType;
+  at: string;
+  projectId: string;
+  lease: {
+    leaseId: string;
+    parentLeaseId: string | null;
+    attempt: number;
+    status: HarnessLeaseStatus;
+    runtime: HarnessLeaseRuntime;
+    workflowExecutionId: string;
+    workflowId: string;
+    workflowName: string;
+    nodeId: string;
+    nodeLabel: string;
+    stepKey: string | null;
+    createdAt: string;
+    expiresAt: string | null;
+    mine: boolean;
+  };
+}
+
+/** `run` event: a run stopped or finished. */
+export interface HarnessStreamRunEvent {
+  type: 'run.stopped' | 'run.finished';
+  at: string;
+  projectId: string;
+  executionId: string;
+  status: string;
+}
+
+/** Body of `POST .../harness/nodes/claim-batch`. */
+export interface HarnessClaimBatchRequest {
+  max: number;
+  leaseIds?: string[];
+  includeSubtasks?: boolean;
+}
+
+/** Answer of a batch claim. */
+export interface HarnessClaimBatchResult {
+  claimed: HarnessClaimResult[];
+  remaining: number;
+}
+
+/** Body of `POST .../harness/nodes/heartbeat-batch`. */
+export interface HarnessHeartbeatBatchRequest {
+  leaseIds: string[];
+}
+
+/** Answer of a batch heartbeat; `lost` leases are no longer held. */
+export interface HarnessHeartbeatBatchResult {
+  ok: string[];
+  lost: Array<{ leaseId: string; status: HarnessLeaseStatus | 'not_found' }>;
+}
+
+/** One sub-task a swarm lease holder splits its work into. */
+export interface HarnessSubtaskSpec {
+  title: string;
+  prompt: string;
+  outputSchema?: Record<string, unknown> | null;
+  inputs?: Record<string, unknown>;
+}
+
+/** Body of `POST .../harness/nodes/:leaseId/subtasks` (max 80 per call, 200 per parent). */
+export interface HarnessCreateSubtasksRequest {
+  subtasks: HarnessSubtaskSpec[];
+}
+
+/** Answer of a sub-task creation. */
+export interface HarnessCreateSubtasksResult {
+  subtasks: HarnessNodeLease[];
+}
+
+/** One sub-task with its result, as read by the parent holder. */
+export interface HarnessSubtaskState {
+  lease: HarnessNodeLease;
+  title: string;
+  output: string | null;
+}
+
+/** Answer of `GET .../harness/nodes/:leaseId/subtasks`. */
+export interface HarnessSubtaskList {
+  parentLeaseId: string;
+  subtasks: HarnessSubtaskState[];
+  counts: { open: number; accepted: number; failed: number; cancelled: number };
 }
 
 /** How complete a project specification is. */
