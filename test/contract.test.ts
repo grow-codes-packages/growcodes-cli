@@ -73,16 +73,50 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.SpecificationReview>().toEqualTypeOf<contract.SpecificationReview>();
   });
 
-  it('lists the 47 public MCP tools: grow_prepare_harness first, the run, wait and review tools last', () => {
-    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(47);
-    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(47);
+  it('lists the 51 public MCP tools: grow_prepare_harness first, the batch and sub-task tools last', () => {
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(51);
+    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(51);
     expect(contract.HARNESS_MCP_TOOL_NAMES[0]).toBe('grow_prepare_harness');
-    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-4)).toEqual([
+    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-8)).toEqual([
       'grow_list_runs',
       'grow_stop_run',
       'grow_wait_for_work',
       'grow_review_specification',
+      'grow_claim_nodes',
+      'grow_heartbeat_nodes',
+      'grow_create_subtasks',
+      'grow_list_subtasks',
     ]);
+  });
+
+  it('v1.4 constants and types: event stream, batch claim, sub-tasks', () => {
+    expect(local.HARNESS_MAX_PARALLEL_LEASES).toBe(
+      contract.HARNESS_MAX_PARALLEL_LEASES,
+    );
+    expect(local.HARNESS_MAX_PARALLEL_LEASES).toBe(80);
+    expect(local.HARNESS_EVENT_STREAM).toEqual(contract.HARNESS_EVENT_STREAM);
+    expect(
+      routes.routes.some(
+        (r) =>
+          r.method === 'GET' &&
+          `${routes.basePath}${r.path}` === contract.HARNESS_EVENT_STREAM.path,
+      ),
+    ).toBe(true);
+    expectTypeOf<local.HarnessLeaseRuntime>().toEqualTypeOf<contract.HarnessLeaseRuntime>();
+    expectTypeOf<local.HarnessLeaseEventType>().toEqualTypeOf<contract.HarnessLeaseEventType>();
+    expectTypeOf<local.HarnessEventStreamReady>().toEqualTypeOf<contract.HarnessEventStreamReady>();
+    expectTypeOf<local.HarnessEventSnapshot>().toEqualTypeOf<contract.HarnessEventSnapshot>();
+    expectTypeOf<local.HarnessStreamLeaseEvent>().toEqualTypeOf<contract.HarnessStreamLeaseEvent>();
+    expectTypeOf<local.HarnessStreamRunEvent>().toEqualTypeOf<contract.HarnessStreamRunEvent>();
+    expectTypeOf<local.HarnessClaimBatchRequest>().toEqualTypeOf<contract.HarnessClaimBatchRequest>();
+    expectTypeOf<local.HarnessClaimBatchResult>().toEqualTypeOf<contract.HarnessClaimBatchResult>();
+    expectTypeOf<local.HarnessHeartbeatBatchRequest>().toEqualTypeOf<contract.HarnessHeartbeatBatchRequest>();
+    expectTypeOf<local.HarnessHeartbeatBatchResult>().toEqualTypeOf<contract.HarnessHeartbeatBatchResult>();
+    expectTypeOf<local.HarnessSubtaskSpec>().toEqualTypeOf<contract.HarnessSubtaskSpec>();
+    expectTypeOf<local.HarnessCreateSubtasksRequest>().toEqualTypeOf<contract.HarnessCreateSubtasksRequest>();
+    expectTypeOf<local.HarnessCreateSubtasksResult>().toEqualTypeOf<contract.HarnessCreateSubtasksResult>();
+    expectTypeOf<local.HarnessSubtaskState>().toEqualTypeOf<contract.HarnessSubtaskState>();
+    expectTypeOf<local.HarnessSubtaskList>().toEqualTypeOf<contract.HarnessSubtaskList>();
   });
 
   it('describes the inputs of the run, wait and review tools', () => {

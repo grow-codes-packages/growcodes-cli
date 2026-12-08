@@ -5,9 +5,15 @@
  */
 import { flagBool, flagNumber, flagString } from '../args.js';
 import { CliError, EXIT_CODES, usageError } from '../errors.js';
+import { waitForLeasesOnStream } from '../listen/wait.js';
 import { renderTable } from '../output.js';
 import {
+  HARNESS_MAX_PARALLEL_LEASES,
   HARNESS_WAIT_TIMEOUT_SECONDS,
+  type HarnessCreateSubtasksRequest,
+  type HarnessCreateSubtasksResult,
+  type HarnessSubtaskList,
+  type HarnessSubtaskSpec,
   type HarnessClaimResult,
   type HarnessRunList,
   type HarnessRunSummary,
@@ -155,18 +161,59 @@ export function waitTimeoutSeconds(value: number | undefined): number {
 function renderWait(value: unknown): string {
   const result = (value ?? {}) as Partial<HarnessWaitForWorkResult> & {
     waits?: number;
+    transport?: string;
   };
   const leases = asLeaseList(result.leases ?? []);
-  const runs = `${result.activeRuns ?? 0} active run(s), ${result.waitingForHarness ?? 0} waiting for a harness`;
+  const runs =
+    result.transport === 'stream'
+      ? 'live stream'
+      : `${result.activeRuns ?? 0} active run(s), ${result.waitingForHarness ?? 0} waiting for a harness`;
   if (leases.length === 0)
     return `No work yet (${runs}). Wait again with: growcodes workflow wait`;
   const next = pickNextLease(leases) ?? leases[0];
   return [
-    `Work is waiting (${runs}):`,
+    `Work is waiting (${runs}): ${leases.length} job(s)`,
     leaseTable(leases),
     '',
-    `Claim it with: growcodes workflow claim ${next.leaseId}`,
+    leases.length > 1
+      ? `Claim one with: growcodes workflow claim ${next.leaseId}  (or run them all at once: growcodes listen)`
+      : `Claim it with: growcodes workflow claim ${next.leaseId}`,
   ].join('\n');
+}
+
+/**
+ * Reads the sub-task list for `workflow subtasks create` (a JSON array or
+ * `{subtasks: [...]}`).
+ *
+ * @param text - JSON text.
+ */
+export function parseSubtasks(text: string): HarnessSubtaskSpec[] {
+  const value = parseJson(text, 'Sub-tasks');
+  const list = Array.isArray(value)
+    ? value
+    : (value as { subtasks?: unknown } | null)?.subtasks;
+  if (!Array.isArray(list) || list.length === 0)
+    throw usageError(
+      'Sub-tasks must be a non-empty JSON array (or {"subtasks": [...]})',
+    );
+  if (list.length > HARNESS_MAX_PARALLEL_LEASES)
+    throw usageError(
+      `At most ${HARNESS_MAX_PARALLEL_LEASES} sub-tasks per call`,
+    );
+  return list.map((item, index) => {
+    const spec = item as Partial<HarnessSubtaskSpec> | null;
+    if (
+      !spec ||
+      typeof spec.title !== 'string' ||
+      !spec.title.trim() ||
+      typeof spec.prompt !== 'string' ||
+      !spec.prompt.trim()
+    )
+      throw usageError(
+        `Sub-task ${index + 1} needs a non-empty "title" and "prompt"`,
+      );
+    return spec as HarnessSubtaskSpec;
+  });
 }
 
 /**
@@ -367,9 +414,11 @@ export const workflowCommands: CommandDef[] = [
       'Wait until an AI step of the project waits for you (--loop: until work arrives)',
     usage: 'workflow wait [--timeout <seconds>] [--loop] [--max-waits <n>]',
     details:
-      'Long-polls the Platform: returns as soon as a lease is claimable, or after --timeout seconds\n' +
-      `(${HARNESS_WAIT_TIMEOUT_SECONDS.min}-${HARNESS_WAIT_TIMEOUT_SECONDS.max}, default ${HARNESS_WAIT_TIMEOUT_SECONDS.default}). With --loop it waits again after every empty wait until work arrives\n` +
-      '(or --max-waits empty waits; stop it with Ctrl+C). It never claims: claim with `growcodes workflow claim`.',
+      'Listens on the live event stream (or long-polls the Platform when the stream is not available) and\n' +
+      'returns every claimable lease as one batch as soon as work appears, or after --timeout seconds\n' +
+      `(${HARNESS_WAIT_TIMEOUT_SECONDS.min}-${HARNESS_WAIT_TIMEOUT_SECONDS.max}, default ${HARNESS_WAIT_TIMEOUT_SECONDS.default}). With --loop it keeps waiting until work arrives\n` +
+      '(or --max-waits empty waits; stop it with Ctrl+C). It never claims: claim with `growcodes workflow claim`,\n' +
+      'or let `growcodes listen` claim and run every job with local agents.',
     flags: {
       timeout: {
         type: 'number',
@@ -382,6 +431,10 @@ export const workflowCommands: CommandDef[] = [
       'max-waits': {
         type: 'number',
         description: 'With --loop: stop after this many empty waits',
+      },
+      poll: {
+        type: 'boolean',
+        description: 'Long-poll only (do not use the event stream)',
       },
     },
     async run(ctx) {
@@ -398,6 +451,38 @@ export const workflowCommands: CommandDef[] = [
       const projectId = await ctx.projectId();
       const path = await nodesPath(ctx, 'wait');
       await sendHeartbeat(ctx, projectId);
+      if (!flagBool(ctx.args.flags, 'poll')) {
+        const started = ctx.rt.now();
+        const leases = await waitForLeasesOnStream({
+          apiUrl: ctx.apiUrl,
+          fetch: ctx.rt.fetch,
+          tokens: ctx.session,
+          projectId,
+          timeoutMs: loop
+            ? maxWaits === undefined
+              ? null
+              : maxWaits * timeoutSeconds * 1000
+            : timeoutSeconds * 1000,
+        });
+        if (leases) {
+          const waits = loop
+            ? Math.max(
+                1,
+                Math.ceil((ctx.rt.now() - started) / (timeoutSeconds * 1000)),
+              )
+            : 1;
+          ctx.out.result(
+            {
+              leases,
+              timedOut: leases.length === 0,
+              waits,
+              transport: 'stream',
+            },
+            renderWait,
+          );
+          return;
+        }
+      }
       let waits = 0;
       for (;;) {
         const started = ctx.rt.now();
@@ -421,6 +506,7 @@ export const workflowCommands: CommandDef[] = [
               leases,
               timedOut: result?.timedOut ?? leases.length === 0,
               waits,
+              transport: 'poll',
             },
             renderWait,
           );
@@ -700,6 +786,71 @@ export const workflowCommands: CommandDef[] = [
         );
       }
       ctx.out.result(result);
+    },
+  },
+  {
+    path: ['workflow', 'subtasks'],
+    summary:
+      'Split a swarm lease you hold into sub-tasks, or list them with their results',
+    usage:
+      'workflow subtasks create <leaseId> --file <subtasks.json|-> | workflow subtasks list <leaseId>',
+    maxArgs: 2,
+    details:
+      'create: a JSON array of {title, prompt, inputs?, outputSchema?} (at most 80 per call, 200 per\n' +
+      'lease). Every sub-task becomes a lease other workers claim (for example the slots of\n' +
+      '`growcodes listen`). list: the sub-tasks of the lease, their state and accepted outputs.\n' +
+      'Only the holder of an OpenCode, agent or sandbox-agent lease can create sub-tasks.',
+    flags: { ...FILE_FLAG },
+    async run(ctx) {
+      const action = requireArg(ctx, 0, 'create|list');
+      const leaseId = requireArg(ctx, 1, 'leaseId');
+      if (action !== 'create' && action !== 'list')
+        throw usageError(
+          'Use `workflow subtasks create` or `workflow subtasks list`',
+        );
+      const leafPath = await nodesPath(ctx, `${seg(leaseId)}/subtasks`);
+      if (action === 'list') {
+        const result = await ctx
+          .api()
+          .request<HarnessSubtaskList>('GET', leafPath);
+        ctx.out.result(result, (value) => {
+          const list = value as HarnessSubtaskList;
+          const c = list?.counts;
+          return [
+            `${list?.subtasks?.length ?? 0} sub-task(s)${c ? `: ${c.open} open, ${c.accepted} accepted, ${c.failed} failed, ${c.cancelled} cancelled` : ''}`,
+            renderTable(
+              (list?.subtasks ?? []).map((s) => ({
+                leaseId: s.lease.leaseId,
+                status: s.lease.status,
+                title: s.title,
+                output: s.output,
+              })),
+              ['leaseId', 'status', 'title', 'output'],
+            ),
+          ].join('\n');
+        });
+        return;
+      }
+      const subtasks = parseSubtasks(
+        await readTextInput(
+          ctx,
+          flagString(ctx.args.flags, 'file'),
+          'the sub-tasks',
+        ),
+      );
+      const body: HarnessCreateSubtasksRequest = { subtasks };
+      const result = await ctx
+        .api()
+        .request<HarnessCreateSubtasksResult>('POST', leafPath, { body });
+      ctx.out.result(result, (value) => {
+        const created = (value as HarnessCreateSubtasksResult)?.subtasks ?? [];
+        return [
+          `Created ${created.length} sub-task(s) of ${leaseId}:`,
+          leaseTable(created),
+          '',
+          `Collect the results with: growcodes workflow subtasks list ${leaseId}`,
+        ].join('\n');
+      });
     },
   },
 ];

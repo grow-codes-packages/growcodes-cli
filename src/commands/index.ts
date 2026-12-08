@@ -7,6 +7,7 @@ import { authCommands } from './auth.js';
 import { configCommands } from './config.js';
 import { connectCommands } from './connect.js';
 import { doctorCommands } from './doctor.js';
+import { listenCommands } from './listen.js';
 import { mcpCommands } from './mcp.js';
 import { projectCommands } from './project.js';
 import { setupCommands } from './setup.js';
@@ -23,6 +24,7 @@ export const COMMANDS: readonly CommandDef[] = [
   ...stackCommands,
   ...workspaceCommands,
   ...workflowCommands,
+  ...listenCommands,
   ...setupCommands,
   ...mcpCommands,
   ...connectCommands,
@@ -37,7 +39,7 @@ const SECTIONS: Array<[string, string[]]> = [
   ['Project', ['projects', 'status', 'spec', 'features', 'plan', 'logo']],
   ['Stack', ['stack', 'services', 'logs', 'stack-vm']],
   ['Sandbox workspace', ['workspace']],
-  ['Workflows', ['workflow']],
+  ['Workflows', ['workflow', 'listen']],
   ['Harnesses', ['setup', 'mcp', 'connect']],
   ['Maintenance', ['doctor', 'update']],
 ];

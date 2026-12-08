@@ -1,0 +1,1100 @@
+/**
+ * `growcodes listen`: SSE parsing and the stream client against a real local
+ * SSE server, the scheduler (batch claims within the concurrency, lost-lease
+ * kill, fail on exit without submit, graceful and hard stop, long-poll
+ * fallback), the agent command lines, and the command end to end.
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  buildAgentPlan,
+  defaultAgentArgs,
+  splitArgs,
+  buildLeasePrompt,
+  tailBuffer,
+  tomlArray,
+  tomlString,
+  type AgentPlan,
+  type AgentProcess,
+  type AgentSpawner,
+} from '../src/listen/agents.js';
+import {
+  Listener,
+  regularSlotCap,
+  type ListenApi,
+  type LeaseEventSource,
+  type ListenerOptions,
+} from '../src/listen/scheduler.js';
+import {
+  HarnessEventStream,
+  SseParser,
+  type HarnessStreamHandlers,
+} from '../src/listen/sse.js';
+import { main } from '../src/main.js';
+import type { HarnessNodeLease } from '../src/wire-types.js';
+import {
+  API,
+  BASE,
+  json,
+  makeRuntime,
+  route,
+  tempDir,
+  type Route,
+} from './helpers.js';
+
+const P = 'proj-1';
+const PERSONAL = 'grow_hpt_PERSONALSECRET123';
+
+/** A lease as the Platform lists it. */
+function lease(id: string, minute = 0, extra: Partial<HarnessNodeLease> = {}) {
+  return {
+    leaseId: id,
+    projectId: P,
+    userId: 'u1',
+    workflowExecutionId: `run-${id}`,
+    workflowId: 'wf',
+    workflowName: 'Setup',
+    nodeId: `n-${id}`,
+    nodeLabel: `Node ${id}`,
+    stepKey: 'design',
+    parentLeaseId: null,
+    runtime: 'agent' as const,
+    status: 'claimable' as const,
+    attempt: 1,
+    holder: null,
+    claimedAt: null,
+    lastHeartbeatAt: null,
+    expiresAt: null,
+    createdAt: `2026-12-08T10:${String(minute).padStart(2, '0')}:00Z`,
+    updatedAt: '2026-12-08T10:00:00Z',
+    lastErrors: null,
+    ...extra,
+  } satisfies HarnessNodeLease;
+}
+
+/** Waits until a condition holds (real time). */
+async function until(check: () => boolean, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error('condition not met in time');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+/** Fake agent process controlled by the test. */
+interface FakeProc extends AgentProcess {
+  plan: AgentPlan;
+  exit(code: number | null): void;
+  killed: boolean;
+}
+
+/** Spawner recording every start. */
+function fakeSpawner(stderr = ''): AgentSpawner & {
+  procs: FakeProc[];
+  maxRunning: number;
+} {
+  const procs: FakeProc[] = [];
+  let running = 0;
+  const spawner = {
+    procs,
+    maxRunning: 0,
+    spawn(plan: AgentPlan): AgentProcess {
+      let resolve!: (v: { code: number | null }) => void;
+      const exited = new Promise<{ code: number | null }>((r) => (resolve = r));
+      running += 1;
+      spawner.maxRunning = Math.max(spawner.maxRunning, running);
+      let done = false;
+      const proc: FakeProc = {
+        plan,
+        pid: 1000 + procs.length,
+        exited,
+        killed: false,
+        stderrTail: () => stderr,
+        exit(code) {
+          if (done) return;
+          done = true;
+          running -= 1;
+          resolve({ code });
+        },
+        kill() {
+          proc.killed = true;
+          proc.exit(null);
+        },
+      };
+      procs.push(proc);
+      return proc;
+    },
+  };
+  return spawner;
+}
+
+/** Fake Platform API for the scheduler. */
+function fakeApi(state: {
+  claimable: HarnessNodeLease[];
+  accepted?: Set<string>;
+  lost?: Map<string, string>;
+}) {
+  const calls: Array<{ method: string; path: string; body?: unknown }> = [];
+  const api: ListenApi = {
+    async request<T>(
+      method: string,
+      p: string,
+      options: { body?: unknown; query?: Record<string, unknown> } = {},
+    ): Promise<T> {
+      calls.push({ method, path: p, body: options.body });
+      if (p.endsWith('/claim-batch')) {
+        const req = options.body as {
+          max: number;
+          leaseIds?: string[];
+          includeSubtasks?: boolean;
+        };
+        const eligible = state.claimable.filter(
+          (l) =>
+            (!req.leaseIds || req.leaseIds.includes(l.leaseId)) &&
+            (req.includeSubtasks !== false || !l.parentLeaseId),
+        );
+        const taken = eligible.slice(0, req.max);
+        state.claimable = state.claimable.filter((l) => !taken.includes(l));
+        return {
+          claimed: taken.map((l) => ({
+            lease: { ...l, status: 'claimed' },
+            heartbeatIntervalSeconds: 30,
+          })),
+          remaining: state.claimable.length,
+        } as T;
+      }
+      if (p.endsWith('/instructions'))
+        return { leaseId: 'x', userPrompt: 'Do it' } as T;
+      if (p.endsWith('/heartbeat-batch')) {
+        const ids = (options.body as { leaseIds: string[] }).leaseIds;
+        const lost = ids
+          .filter((id) => state.accepted?.has(id) || state.lost?.has(id))
+          .map((id) => ({
+            leaseId: id,
+            status: state.accepted?.has(id) ? 'accepted' : state.lost?.get(id),
+          }));
+        return {
+          ok: ids.filter((id) => !lost.some((l) => l.leaseId === id)),
+          lost,
+        } as T;
+      }
+      if (p.endsWith('/wait')) {
+        const leases = state.claimable.slice();
+        return {
+          leases,
+          timedOut: leases.length === 0,
+          activeRuns: 1,
+          waitingForHarness: 1,
+        } as T;
+      }
+      return {} as T;
+    },
+  };
+  return { api, calls };
+}
+
+/** Event source that delivers a snapshot and then waits for abort. */
+function snapshotSource(
+  leases: HarnessNodeLease[],
+): LeaseEventSource & { handlers: HarnessStreamHandlers | null } {
+  const source = {
+    handlers: null as HarnessStreamHandlers | null,
+    async run(handlers: HarnessStreamHandlers, signal: AbortSignal) {
+      source.handlers = handlers;
+      handlers.onReady?.({
+        connectionId: 'c',
+        projectIds: [P],
+        serverTime: '',
+      });
+      handlers.onSnapshot?.({ leases });
+      await new Promise<void>((r) =>
+        signal.aborted ? r() : signal.addEventListener('abort', () => r()),
+      );
+      return 'aborted' as const;
+    },
+  };
+  return source;
+}
+
+/**
+ * The fake process of a lease (agents start in any order).
+ *
+ * @param procs - Started processes.
+ * @param id - Lease id.
+ */
+function procOf(procs: FakeProc[], id: string): FakeProc {
+  const proc = procs.find((p) => p.plan.env.GROW_LEASE_ID === id);
+  if (!proc) throw new Error(`no agent for ${id}`);
+  return proc;
+}
+
+/** Builds a listener with fakes. */
+function makeListener(
+  over: Partial<ListenerOptions> & Pick<ListenerOptions, 'api' | 'spawner'>,
+) {
+  const events: Array<{ name: string; data: Record<string, unknown> }> = [];
+  const heartbeats: number[] = [];
+  const listener = new Listener({
+    events: null,
+    projectIds: [P],
+    listProjects: async () => [P],
+    concurrency: 3,
+    agent: 'custom',
+    exec: 'my-agent',
+    workdir: tempDir('growcodes-listen-'),
+    once: false,
+    mcp: { command: '/usr/bin/node', args: ['/opt/growcodes.js', 'mcp'] },
+    childEnv: { PATH: '/usr/bin' },
+    apiUrl: API,
+    mcpUrl: 'https://mcp.test.grow.codes/mcp',
+    reporter: {
+      event: (name, data) => events.push({ name, data }),
+      status: () => undefined,
+    },
+    sessionHeartbeat: async (busy) => {
+      heartbeats.push(busy);
+    },
+    sleep: (ms, signal) =>
+      new Promise((r) => {
+        const t = setTimeout(r, Math.min(ms, 20));
+        signal.addEventListener('abort', () => {
+          clearTimeout(t);
+          r();
+        });
+      }),
+    timing: { claimDebounceMs: 1, pollSeconds: 1, pollRounds: 2 },
+    ...over,
+  });
+  return { listener, events, heartbeats };
+}
+
+describe('SseParser', () => {
+  it('parses events split across chunks, CRLF, comments, multi-line data, id and retry', () => {
+    const parser = new SseParser();
+    expect(parser.push('retry: 3000\r\n: ping\r\nevent: rea')).toEqual([]);
+    expect(parser.push('dy\r\ndata: {"a":\r\ndata: 1}\r\nid: 7\r\n\r')).toEqual(
+      [],
+    );
+    const [ready] = parser.push('\n');
+    expect(ready).toEqual({ event: 'ready', data: '{"a":\n1}', id: '7' });
+    expect(parser.retryMs).toBe(3000);
+    expect(parser.push('data: x\n\n')).toEqual([
+      { event: 'message', data: 'x', id: '7' },
+    ]);
+    // A comment-only block dispatches nothing.
+    expect(parser.push(': keep-alive\n\n')).toEqual([]);
+  });
+});
+
+describe('HarnessEventStream against a local SSE server', () => {
+  let server: http.Server | null = null;
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+    server = null;
+  });
+
+  /** Starts a server; returns its origin. */
+  async function serve(
+    handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+  ): Promise<string> {
+    server = http.createServer(handler);
+    await new Promise<void>((r) => server!.listen(0, '127.0.0.1', r));
+    return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+  }
+
+  it('sends auth and project filter, dispatches ready/snapshot/lease/run, ends on bye', async () => {
+    const seen: http.IncomingHttpHeaders[] = [];
+    let url = '';
+    const origin = await serve((req, res) => {
+      seen.push(req.headers);
+      url = req.url ?? '';
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('retry: 1500\n\n');
+      res.write(
+        `event: ready\ndata: ${JSON.stringify({ connectionId: 'c1', projectIds: [P], serverTime: 'now' })}\n\n`,
+      );
+      res.write(
+        `event: snapshot\ndata: ${JSON.stringify({ leases: [lease('a')] })}\n\n`,
+      );
+      res.write(': ping\n\n');
+      res.write(
+        `event: lease\ndata: ${JSON.stringify({ type: 'lease.claimable', at: 'now', projectId: P, lease: { ...lease('b'), mine: false } })}\n\n`,
+      );
+      res.write(
+        `event: run\ndata: ${JSON.stringify({ type: 'run.stopped', at: 'now', projectId: P, executionId: 'e', status: 'cancelled' })}\n\n`,
+      );
+      res.write('event: bye\ndata: {"reconnect":true}\n\n');
+    });
+    const got: string[] = [];
+    const stream = new HarnessEventStream({
+      apiUrl: origin,
+      fetch: globalThis.fetch,
+      tokens: {
+        getToken: async () => PERSONAL,
+        refreshAfterUnauthorized: async () => null,
+      },
+      projectIds: [P, 'proj-2'],
+    });
+    const end = await stream.connectOnce(
+      {
+        onReady: (r) => got.push(`ready:${r.connectionId}`),
+        onSnapshot: (s) => got.push(`snapshot:${s.leases.length}`),
+        onLease: (e) => got.push(`lease:${e.lease.leaseId}:${e.lease.mine}`),
+        onRun: (e) => got.push(`run:${e.type}`),
+      },
+      new AbortController().signal,
+    );
+    expect(end).toBe('bye');
+    expect(got).toEqual([
+      'ready:c1',
+      'snapshot:1',
+      'lease:b:false',
+      'run:run.stopped',
+    ]);
+    expect(stream.retryMs).toBe(1500);
+    expect(url).toBe(`${BASE}/harness/events?projectIds=proj-1%2Cproj-2`);
+    expect(seen[0].authorization).toBe(`Bearer ${PERSONAL}`);
+    expect(seen[0].accept).toBe('text/event-stream');
+    expect(seen[0]['x-grow-client-kind']).toBe('cli');
+  });
+
+  it('refreshes once after a 401, reports 404 as unsupported, and ends an idle stream', async () => {
+    let calls = 0;
+    const origin = await serve((req, res) => {
+      calls += 1;
+      if (req.headers.authorization === 'Bearer grow_hat_OLD') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end('{"error":{"code":"invalid_token"}}');
+        return;
+      }
+      if (req.url?.includes('missing')) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('event: ready\ndata: {}\n\n');
+      // then silence: the idle watchdog must end it
+    });
+    let refreshed = 0;
+    const tokens = {
+      getToken: async () => 'grow_hat_OLD',
+      refreshAfterUnauthorized: async () => {
+        refreshed += 1;
+        return 'grow_hat_NEW';
+      },
+    };
+    const idle = new HarnessEventStream({
+      apiUrl: origin,
+      fetch: globalThis.fetch,
+      tokens,
+      projectIds: null,
+      idleMs: 150,
+    });
+    expect(await idle.connectOnce({}, new AbortController().signal)).toBe(
+      'idle',
+    );
+    expect(refreshed).toBe(1);
+    expect(calls).toBe(2);
+    const missing = new HarnessEventStream({
+      apiUrl: origin,
+      fetch: globalThis.fetch,
+      tokens: { ...tokens, getToken: async () => 'grow_hat_NEW' },
+      projectIds: ['missing'],
+    });
+    expect(await missing.run({}, new AbortController().signal)).toBe(
+      'unsupported',
+    );
+  });
+
+  it('gives up after 3 failed connections in a row (fallback) and stops on abort', async () => {
+    const origin = await serve((_req, res) => {
+      res.writeHead(503);
+      res.end('busy');
+    });
+    const sleeps: number[] = [];
+    const stream = new HarnessEventStream({
+      apiUrl: origin,
+      fetch: globalThis.fetch,
+      tokens: {
+        getToken: async () => PERSONAL,
+        refreshAfterUnauthorized: async () => null,
+      },
+      projectIds: null,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      random: () => 1,
+    });
+    expect(await stream.run({}, new AbortController().signal)).toBe(
+      'unsupported',
+    );
+    // Jittered exponential backoff: 1 s, 2 s before the third failure.
+    expect(sleeps).toEqual([1000, 2000]);
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await stream.run({}, aborted.signal)).toBe('aborted');
+  });
+});
+
+describe('agent command lines', () => {
+  const mcp = {
+    command: '/usr/bin/node',
+    args: ['/opt/g/bin/growcodes.js', 'mcp'],
+  };
+  const common = {
+    dir: '/w/L1',
+    prompt: 'PROMPT',
+    mcp,
+    mcpConfigFile: '/w/L1/mcp.json',
+    env: { GROW_LEASE_ID: 'L1' },
+  };
+
+  it('codex exec gets --json, the working dir, the Grow MCP proxy and the prompt on stdin', () => {
+    const plan = buildAgentPlan('codex', { ...common, model: 'gpt-5' });
+    expect(plan.command).toBe('codex');
+    expect(plan.args).toEqual([
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '-C',
+      '/w/L1',
+      '-c',
+      "mcp_servers.grow.command='/usr/bin/node'",
+      '-c',
+      "mcp_servers.grow.args=['/opt/g/bin/growcodes.js', 'mcp']",
+      '-c',
+      "mcp_servers.grow.default_tools_approval_mode='approve'",
+      '-s',
+      'workspace-write',
+      '-c',
+      "approval_policy='never'",
+      '-c',
+      "projects.'/w/L1'.trust_level='trusted'",
+      '-m',
+      'gpt-5',
+      '-',
+    ]);
+    expect(plan.stdin).toBe('PROMPT');
+    expect(plan.shell).toBe(false);
+  });
+
+  it('--agent-args replaces the permission flags but keeps the Grow server and stdin prompt', () => {
+    const codex = buildAgentPlan('codex', {
+      ...common,
+      agentArgs: splitArgs(`-s read-only -c "approval_policy='never'"`),
+    });
+    expect(codex.args).not.toContain('workspace-write');
+    expect(codex.args.slice(-5)).toEqual([
+      '-s',
+      'read-only',
+      '-c',
+      "approval_policy='never'",
+      '-',
+    ]);
+    expect(codex.args).toContain(
+      "mcp_servers.grow.default_tools_approval_mode='approve'",
+    );
+    const claude = buildAgentPlan('claude', {
+      ...common,
+      agentArgs: ['--permission-mode', 'acceptEdits'],
+    });
+    expect(claude.args.slice(-2)).toEqual(['--permission-mode', 'acceptEdits']);
+    expect(defaultAgentArgs('claude', '/w')).toContain('dontAsk');
+    expect(splitArgs(`a "b c" 'd e' f\\ g`)).toEqual([
+      'a',
+      'b c',
+      'd e',
+      'f g',
+    ]);
+    expect(() => splitArgs('"open')).toThrow(/quote/);
+  });
+
+  it('claude -p streams JSON with only the Grow MCP server and its tools allowed', () => {
+    const plan = buildAgentPlan('claude', common);
+    expect(plan.command).toBe('claude');
+    expect(plan.args).toEqual([
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--mcp-config',
+      '/w/L1/mcp.json',
+      '--strict-mcp-config',
+      '--allowedTools',
+      'mcp__grow__*',
+      'Read(./**)',
+      'Edit(./**)',
+      'Write(./**)',
+      '--permission-mode',
+      'dontAsk',
+    ]);
+  });
+
+  it('custom runs the command line through the shell with the prompt on stdin', () => {
+    const plan = buildAgentPlan('custom', {
+      ...common,
+      exec: './agent.sh --x',
+    });
+    expect(plan).toMatchObject({
+      command: './agent.sh --x',
+      args: [],
+      shell: true,
+      stdin: 'PROMPT',
+    });
+    expect(() => buildAgentPlan('custom', common)).toThrow(/--exec/);
+  });
+
+  it('quotes TOML values (Windows paths, quotes) and keeps a redacted stderr tail', () => {
+    expect(tomlString('C:\\Program Files\\node.exe')).toBe(
+      "'C:\\Program Files\\node.exe'",
+    );
+    expect(tomlString("it's")).toBe('"it\'s"');
+    expect(tomlArray(['a', 'b'])).toBe("['a', 'b']");
+    const tail = tailBuffer(16);
+    tail.push('x'.repeat(100));
+    tail.push(`token ${PERSONAL}`);
+    expect(tail.text()).not.toContain('PERSONALSECRET');
+    expect(tail.text().length).toBeLessThanOrEqual(16);
+  });
+
+  it('the prompt names the lease, forbids claiming, and offers sub-tasks for swarm work', () => {
+    const text = buildLeasePrompt(
+      lease('L9', 0, { runtime: 'opencode' }),
+      '/w/L9/instructions.json',
+    );
+    expect(text).toContain('`L9`');
+    expect(text).toContain('do NOT claim it');
+    expect(text).toContain('grow_get_node_instructions');
+    expect(text).toContain('grow_submit_node_output');
+    expect(text).toContain('grow_create_subtasks');
+    expect(text).toContain('grow_list_subtasks');
+    expect(text).toContain('instructions.json');
+    expect(text).toMatch(/Never use computer use/);
+  });
+});
+
+describe('Listener', () => {
+  it('claims in batches up to the free slots and never runs more agents than --concurrency', async () => {
+    const all = Array.from({ length: 7 }, (_, i) => lease(`L${i}`, i));
+    const state = { claimable: all.slice(), accepted: new Set<string>() };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const { listener, events, heartbeats } = makeListener({
+      api,
+      spawner,
+      concurrency: 4,
+      events: snapshotSource(all.slice()),
+    });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 3);
+    const firstClaim = calls.find((c) => c.path.endsWith('/claim-batch'));
+    expect(firstClaim?.body).toEqual({ max: 3, includeSubtasks: false });
+    expect(firstClaim?.path).toBe(`projects/${P}/harness/nodes/claim-batch`);
+    // Child env and prompt.
+    expect(procOf(spawner.procs, 'L0').plan.env).toMatchObject({
+      GROW_LEASE_ID: 'L0',
+      GROW_PROJECT_ID: P,
+      GROW_API_URL: API,
+    });
+    expect(procOf(spawner.procs, 'L0').plan.stdin).toContain('`L0`');
+    const dir = procOf(spawner.procs, 'L0').plan.cwd;
+    expect(fs.existsSync(path.join(dir, 'PROMPT.md'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'instructions.json'))).toBe(true);
+    expect(
+      JSON.parse(fs.readFileSync(path.join(dir, 'mcp.json'), 'utf8')),
+    ).toEqual({
+      mcpServers: {
+        grow: {
+          type: 'stdio',
+          command: '/usr/bin/node',
+          args: ['/opt/growcodes.js', 'mcp'],
+        },
+      },
+    });
+    // Two agents submit; their slots refill from the remaining leases.
+    for (const proc of spawner.procs.slice(0, 2)) {
+      state.accepted.add(proc.plan.env.GROW_LEASE_ID);
+      proc.exit(0);
+    }
+    await until(() => spawner.procs.length === 5);
+    for (let round = 0; round < 3; round++) {
+      for (const proc of spawner.procs) {
+        state.accepted.add(proc.plan.env.GROW_LEASE_ID);
+        proc.exit(0);
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    await until(() => spawner.procs.length === 7);
+    for (const proc of spawner.procs) {
+      state.accepted.add(proc.plan.env.GROW_LEASE_ID);
+      proc.exit(0);
+    }
+    await until(() => listener.state().busy === 0);
+    listener.stop();
+    const summary = await running;
+    expect(summary).toMatchObject({ accepted: 7, failed: 0, claimed: 7 });
+    expect(spawner.maxRunning).toBeLessThanOrEqual(3);
+    expect(calls.some((c) => c.path.endsWith('/fail'))).toBe(false);
+    expect(events.filter((e) => e.name === 'accepted')).toHaveLength(7);
+    expect(heartbeats.length).toBeGreaterThan(0);
+    // Accepted jobs keep no files unless --keep-files (removeDir not set here).
+  });
+
+  it('kills the agent of a lost lease (batch heartbeat or lease.closed event) and does not fail it', async () => {
+    const leases = [lease('A'), lease('B', 1)];
+    const state = {
+      claimable: leases.slice(),
+      lost: new Map<string, string>(),
+    };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const source = snapshotSource(leases.slice());
+    const { listener } = makeListener({ api, spawner, events: source });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 2);
+    state.lost.set('A', 'cancelled');
+    await listener.heartbeatAll();
+    await until(() => procOf(spawner.procs, 'A').killed);
+    source.handlers?.onLease?.({
+      type: 'lease.closed',
+      at: 'now',
+      projectId: P,
+      lease: { ...lease('B', 1), status: 'expired', mine: true },
+    });
+    await until(() => procOf(spawner.procs, 'B').killed);
+    await until(() => listener.state().busy === 0);
+    listener.stop();
+    const summary = await running;
+    expect(summary).toMatchObject({ lost: 2, failed: 0 });
+    expect(calls.some((c) => c.path.endsWith('/fail'))).toBe(false);
+    const hb = calls.find((c) => c.path.endsWith('/heartbeat-batch'));
+    expect(hb?.body).toEqual({ leaseIds: ['A', 'B'] });
+  });
+
+  it('fails a lease whose agent exited without submitting, with the exit code and a redacted stderr tail', async () => {
+    const state = { claimable: [lease('X')] };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner(`boom: Authorization: Bearer ${PERSONAL}`);
+    const { listener } = makeListener({
+      api,
+      spawner,
+      events: snapshotSource([lease('X')]),
+      once: true,
+    });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 1);
+    spawner.procs[0].exit(3);
+    const summary = await running;
+    expect(summary).toMatchObject({ failed: 1, accepted: 0 });
+    const fail = calls.find((c) => c.path.endsWith('/X/fail'));
+    const reason = (fail?.body as { reason: string }).reason;
+    expect(reason).toContain('exited with code 3');
+    expect(reason).toContain('boom');
+    expect(reason).not.toContain('PERSONALSECRET');
+    expect(reason.length).toBeLessThanOrEqual(1900);
+  });
+
+  it('never fails a lease when its state cannot be checked after the agent exited', async () => {
+    const { api: base, calls } = fakeApi({ claimable: [lease('N')] });
+    const api: ListenApi = {
+      request: async <T>(method: string, p: string, options?: object) => {
+        if (p.endsWith('/heartbeat-batch')) throw new Error('network down');
+        return base.request<T>(method, p, options);
+      },
+    };
+    const spawner = fakeSpawner();
+    const { listener } = makeListener({
+      api,
+      spawner,
+      once: true,
+      events: snapshotSource([lease('N')]),
+    });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 1);
+    spawner.procs[0].exit(0);
+    expect(await running).toMatchObject({ failed: 0, lost: 1 });
+    expect(calls.some((c) => c.path.endsWith('/fail'))).toBe(false);
+  });
+
+  it('first stop lets running agents finish and claims nothing more; second stop kills and releases', async () => {
+    const leases = [lease('S1'), lease('S2', 1), lease('S3', 2)];
+    const state = { claimable: leases.slice(), accepted: new Set<string>() };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const { listener } = makeListener({
+      api,
+      spawner,
+      concurrency: 3,
+      events: snapshotSource(leases.slice()),
+    });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 2);
+    listener.stop();
+    state.accepted.add('S1');
+    procOf(spawner.procs, 'S1').exit(0);
+    await new Promise((r) => setTimeout(r, 50));
+    // The freed slot is not refilled while stopping.
+    expect(spawner.procs).toHaveLength(2);
+    listener.stop();
+    const summary = await running;
+    expect(procOf(spawner.procs, 'S2').killed).toBe(true);
+    expect(summary).toMatchObject({ accepted: 1, released: 1, failed: 0 });
+    expect(calls.some((c) => c.path.endsWith('/S2/release'))).toBe(true);
+    expect(calls.filter((c) => c.path.endsWith('/claim-batch'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('falls back to the long-poll when the stream is unsupported', async () => {
+    const state = { claimable: [lease('P1')], accepted: new Set<string>() };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const { listener, events } = makeListener({
+      api,
+      spawner,
+      once: true,
+      events: { run: async () => 'unsupported' as const },
+    });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 1);
+    state.accepted.add('P1');
+    spawner.procs[0].exit(0);
+    expect(await running).toMatchObject({ accepted: 1 });
+    expect(events.some((e) => e.name === 'fallback')).toBe(true);
+    expect(
+      calls.find((c) => c.path === `projects/${P}/harness/nodes/wait`),
+    ).toBeTruthy();
+  });
+
+  it('keeps a quarter of the slots for swarm sub-tasks (one slot takes either)', () => {
+    expect([1, 2, 3, 4, 8, 10, 80].map(regularSlotCap)).toEqual([
+      1, 1, 2, 3, 6, 7, 60,
+    ]);
+  });
+
+  it('claims sub-tasks first by lease id, caps regular leases, and never deadlocks on parents', async () => {
+    const parents = Array.from({ length: 6 }, (_, i) => lease(`R${i}`, i));
+    const state = {
+      claimable: parents.slice(),
+      accepted: new Set<string>(),
+    };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const source = snapshotSource(parents.slice());
+    const { listener } = makeListener({
+      api,
+      spawner,
+      concurrency: 4,
+      events: source,
+    });
+    const running = listener.run();
+    // 4 slots: regular leases may take only 3.
+    await until(() => spawner.procs.length === 3);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(spawner.procs).toHaveLength(3);
+    const first = calls.find((c) => c.path.endsWith('/claim-batch'));
+    expect(first?.body).toEqual({ max: 3, includeSubtasks: false });
+    // A parent splits its work: two sub-tasks appear (newer than the waiting parents).
+    const subs = [
+      lease('S1', 30, { parentLeaseId: 'R0', runtime: 'subtask' }),
+      lease('S2', 31, { parentLeaseId: 'R0', runtime: 'subtask' }),
+    ];
+    state.claimable.push(...subs);
+    for (const sub of subs)
+      source.handlers?.onLease?.({
+        type: 'lease.claimable',
+        at: 'now',
+        projectId: P,
+        lease: { ...sub, runtime: 'subtask', mine: false },
+      });
+    // The reserved slot takes the oldest sub-task by id, before older parents.
+    await until(() => spawner.procs.length === 4);
+    const subClaim = calls.filter((c) => c.path.endsWith('/claim-batch'))[1];
+    expect(subClaim.body).toEqual({ max: 1, leaseIds: ['S1'] });
+    expect(procOf(spawner.procs, 'S1')).toBeTruthy();
+    // When the sub-task finishes, its slot goes to the next sub-task, not a parent.
+    state.accepted.add('S1');
+    procOf(spawner.procs, 'S1').exit(0);
+    await until(() => spawner.procs.length === 5);
+    expect(procOf(spawner.procs, 'S2')).toBeTruthy();
+    expect(
+      calls.filter((c) => c.path.endsWith('/claim-batch'))[2].body,
+    ).toEqual({ max: 1, leaseIds: ['S2'] });
+    listener.stop();
+    listener.stop();
+    await running;
+    expect(spawner.maxRunning).toBeLessThanOrEqual(4);
+  });
+
+  it('rejects a concurrency outside 1-80', () => {
+    const { api } = fakeApi({ claimable: [] });
+    expect(() =>
+      makeListener({ api, spawner: fakeSpawner(), concurrency: 81 }),
+    ).toThrow(/1-80/);
+  });
+});
+
+describe('growcodes listen and workflow subtasks (CLI)', () => {
+  /** Runs the CLI against fake routes with a personal token. */
+  async function cli(
+    argv: string[],
+    routes: Route[],
+    extra: {
+      which?: Record<string, string | null>;
+      spawner?: AgentSpawner;
+    } = {},
+  ) {
+    const f = makeRuntime({
+      routes,
+      which: extra.which,
+      env: {
+        GROWCODES_API_URL: API,
+        GROWCODES_TOKEN_STORE: 'file',
+        GROWCODES_TOKEN: PERSONAL,
+      },
+    });
+    if (extra.spawner) f.rt.agentSpawner = extra.spawner;
+    const code = await main(argv, f.rt);
+    return { code, f, out: f.stdout(), err: f.stderr() };
+  }
+
+  it('validates flags and prints a dry-run plan without claiming', async () => {
+    expect(
+      (await cli(['listen', '-p', P, '--concurrency', '0'], [])).code,
+    ).toBe(2);
+    expect((await cli(['listen', '-p', P, '--all'], [])).code).toBe(2);
+    expect(
+      (await cli(['listen', '-p', P, '--agent', 'codex', '--exec', 'x'], []))
+        .code,
+    ).toBe(2);
+    const none = await cli(['listen', '-p', P], [], { which: {} });
+    expect(none.code).toBe(2);
+    expect(none.err).toContain('Neither `codex` nor `claude`');
+    const dry = await cli(
+      ['listen', '-p', P, '--dry-run', '--json', '--concurrency', '80'],
+      [],
+      { which: { codex: '/usr/bin/codex' } },
+    );
+    expect(dry.code).toBe(0);
+    const plan = JSON.parse(dry.out);
+    expect(plan).toMatchObject({
+      dryRun: true,
+      projectIds: [P],
+      concurrency: 80,
+      agent: 'codex',
+      agentFound: true,
+      command: 'codex',
+      promptOnStdin: true,
+    });
+    expect(plan.args).toContain('--json');
+    expect(dry.f.requests).toHaveLength(0);
+    const help = await cli(['listen', '--help'], []);
+    expect(help.out).toContain('growcodes listen');
+    expect(help.out).toContain('--concurrency');
+  });
+
+  it('--once over the stream: claim-batch, one agent per lease, accepted, summary JSON', async () => {
+    const accepted = new Set<string>();
+    const encoder = new TextEncoder();
+    const routes: Route[] = [
+      route('GET', `${BASE}/harness/events`, () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `event: ready\ndata: {"connectionId":"c","projectIds":["${P}"],"serverTime":"t"}\n\n` +
+                  `event: snapshot\ndata: ${JSON.stringify({ leases: [lease('Q1'), lease('Q2', 1)] })}\n\n`,
+              ),
+            );
+          },
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }),
+      route(
+        'POST',
+        `${BASE}/projects/${P}/harness/nodes/claim-batch`,
+        (req) => {
+          expect(JSON.parse(req.body ?? '{}')).toEqual({
+            max: 2,
+            includeSubtasks: false,
+          });
+          return json({
+            claimed: [lease('Q1'), lease('Q2', 1)].map((l) => ({
+              lease: { ...l, status: 'claimed' },
+              heartbeatIntervalSeconds: 60,
+            })),
+            remaining: 0,
+          });
+        },
+      ),
+      route('GET', /\/harness\/nodes\/Q\d\/instructions$/, () =>
+        json({ leaseId: 'Q', userPrompt: 'Do it' }),
+      ),
+      route(
+        'POST',
+        `${BASE}/projects/${P}/harness/nodes/heartbeat-batch`,
+        (req) => {
+          const ids = JSON.parse(req.body ?? '{}').leaseIds as string[];
+          return json({
+            ok: ids.filter((id) => !accepted.has(id)),
+            lost: ids
+              .filter((id) => accepted.has(id))
+              .map((leaseId) => ({ leaseId, status: 'accepted' })),
+          });
+        },
+      ),
+      route(
+        'POST',
+        `${BASE}/harness/sessions/heartbeat`,
+        () => new Response(null, { status: 204 }),
+      ),
+    ];
+    const spawner = fakeSpawner();
+    const done = cli(
+      [
+        'listen',
+        '-p',
+        P,
+        '--once',
+        '--json',
+        '--agent',
+        'custom',
+        '--exec',
+        'run-agent',
+      ],
+      routes,
+      { spawner },
+    );
+    await until(() => spawner.procs.length === 2);
+    for (const proc of spawner.procs) {
+      accepted.add(proc.plan.env.GROW_LEASE_ID);
+      proc.exit(0);
+    }
+    const { code, out, f } = await done;
+    expect(code).toBe(0);
+    const lines = out
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.event)).toEqual(
+      expect.arrayContaining(['listening', 'claimed', 'started', 'accepted']),
+    );
+    expect(lines[lines.length - 1]).toMatchObject({
+      event: 'summary',
+      accepted: 2,
+      failed: 0,
+    });
+    expect(out).not.toContain('PERSONALSECRET');
+    const heartbeat = f.requests.find((r) =>
+      r.url.pathname.endsWith('/harness/sessions/heartbeat'),
+    );
+    expect(JSON.parse(heartbeat?.body ?? '{}')).toMatchObject({
+      transport: 'cli',
+      capacity: 8,
+      projectId: P,
+    });
+    // The agent's MCP proxy is this CLI with the same API and MCP URLs.
+    expect(spawner.procs[0].plan.env.GROWCODES_API_URL).toBe(API);
+  });
+
+  it('workflow wait returns a batch from the stream; workflow subtasks create/list', async () => {
+    const encoder = new TextEncoder();
+    const routes: Route[] = [
+      route(
+        'POST',
+        `${BASE}/harness/sessions/heartbeat`,
+        () => new Response(null, { status: 204 }),
+      ),
+      route(
+        'GET',
+        `${BASE}/harness/events`,
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(
+                  encoder.encode(
+                    `event: ready\ndata: {}\n\nevent: snapshot\ndata: ${JSON.stringify({ leases: [lease('W2', 2), lease('W1', 1), { ...lease('W0'), status: 'claimed' }] })}\n\n`,
+                  ),
+                );
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } },
+          ),
+      ),
+      route(
+        'POST',
+        `${BASE}/projects/${P}/harness/nodes/L1/subtasks`,
+        (req) => {
+          const body = JSON.parse(req.body ?? '{}');
+          return json({
+            subtasks: body.subtasks.map((s: { title: string }, i: number) =>
+              lease(`S${i}`, i, { parentLeaseId: 'L1', nodeLabel: s.title }),
+            ),
+          });
+        },
+      ),
+      route('GET', `${BASE}/projects/${P}/harness/nodes/L1/subtasks`, () =>
+        json({
+          parentLeaseId: 'L1',
+          subtasks: [
+            {
+              lease: lease('S0', 0, { status: 'accepted' }),
+              title: 'Part A',
+              output: 'done A',
+            },
+          ],
+          counts: { open: 0, accepted: 1, failed: 0, cancelled: 0 },
+        }),
+      ),
+    ];
+    const wait = await cli(['workflow', 'wait', '-p', P, '--json'], routes);
+    expect(wait.code).toBe(0);
+    const result = JSON.parse(wait.out);
+    expect(result.transport).toBe('stream');
+    expect(result.leases.map((l: HarnessNodeLease) => l.leaseId)).toEqual([
+      'W1',
+      'W2',
+    ]);
+    const created = await (async () => {
+      const f = makeRuntime({
+        routes,
+        stdin: JSON.stringify([
+          { title: 'Part A', prompt: 'Do A' },
+          { title: 'Part B', prompt: 'Do B', inputs: { n: 2 } },
+        ]),
+        env: {
+          GROWCODES_API_URL: API,
+          GROWCODES_TOKEN_STORE: 'file',
+          GROWCODES_TOKEN: PERSONAL,
+        },
+      });
+      const code = await main(
+        ['workflow', 'subtasks', 'create', 'L1', '-p', P, '--file', '-'],
+        f.rt,
+      );
+      return { code, out: f.stdout() };
+    })();
+    expect(created.code).toBe(0);
+    expect(created.out).toContain('Created 2 sub-task(s) of L1');
+    const list = await cli(
+      ['workflow', 'subtasks', 'list', 'L1', '-p', P],
+      routes,
+    );
+    expect(list.out).toContain('1 accepted');
+    expect(list.out).toContain('done A');
+    const bad = await cli(
+      ['workflow', 'subtasks', 'merge', 'L1', '-p', P],
+      routes,
+    );
+    expect(bad.code).toBe(2);
+  });
+});

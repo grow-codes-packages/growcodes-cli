@@ -685,7 +685,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 47);
+    assert.equal(source.tools.tools.length, 51);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -827,5 +827,75 @@ describe('harness v1.3: runs, listening, specification review', () => {
     ])
       assert.ok(source.agentsSnippet.includes(ref), ref);
     assert.match(skill('grow-prepare-harness').body, /listening mode/);
+  });
+});
+
+describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes listen', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+  const NEW_TOOLS = [
+    'grow_claim_nodes',
+    'grow_heartbeat_nodes',
+    'grow_create_subtasks',
+    'grow_list_subtasks',
+  ];
+
+  it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    assert.deepEqual(names.slice(-4), NEW_TOOLS);
+    const body = skill('grow-work-next-step').body;
+    for (const name of NEW_TOOLS)
+      assert.ok(body.includes(`\`${name}\``), `${name} is used`);
+    assert.deepEqual(source.tools.cli.listen, []);
+    assert.ok(source.tools.cli.workflow.includes('subtasks'));
+    assert.equal(source.version, '1.4.0');
+  });
+
+  it('listening mode works the batch in parallel: claim all, one sub-agent per lease, batch heartbeat, or growcodes listen', () => {
+    const body = flat(skill('grow-work-next-step').body);
+    const listen = body.indexOf('## Listening mode');
+    const wait = body.indexOf('`grow_wait_for_work`', listen);
+    const claim = body.indexOf('`grow_claim_nodes`', wait);
+    assert.ok(listen >= 0 && wait > listen && claim > wait);
+    assert.match(body, /\*\*in parallel\*\*/);
+    assert.match(body, /one sub-agent per claimed lease/);
+    assert.match(body, /already claimed/);
+    assert.match(body, /`grow_heartbeat_nodes`/);
+    assert.match(body, /`growcodes listen`/);
+    assert.doesNotMatch(body, /never in parallel/);
+  });
+
+  it('swarm leases are split into sub-tasks and collected before the parent is submitted', () => {
+    const body = flat(skill('grow-work-next-step').body);
+    const section = body.indexOf('## Swarm leases and sub-tasks');
+    const create = body.indexOf('`grow_create_subtasks`', section);
+    const list = body.indexOf('`grow_list_subtasks`', create);
+    const submit = body.indexOf('`grow_submit_node_output`', list);
+    assert.ok(
+      section >= 0 && create > section && list > create && submit > list,
+    );
+    assert.match(body, /growcodes workflow subtasks create/);
+  });
+
+  it('grow-prepare-harness explains growcodes listen (concurrency, agents, dry run, Ctrl+C) in every layout', () => {
+    const body = flat(skill('grow-prepare-harness').body);
+    assert.match(body, /## 5\. Run many jobs at once: `growcodes listen`/);
+    for (const flag of [
+      '--concurrency',
+      '--agent codex',
+      '--agent claude',
+      '--exec',
+      '--dry-run',
+      '--once',
+    ])
+      assert.ok(body.includes(flag), flag);
+    assert.match(body, /up to 80/);
+    assert.match(body, /Ctrl\+C/);
+    for (const path of [
+      'claude/skills/grow-prepare-harness/SKILL.md',
+      'codex/skills/grow-prepare-harness/SKILL.md',
+      'antigravity/.agent/workflows/grow-prepare-harness.md',
+    ])
+      assert.match(flat(readPack(path)), /growcodes listen/, path);
+    assert.match(flat(readPack('codex/AGENTS.md')), /growcodes listen/);
   });
 });

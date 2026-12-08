@@ -1,8 +1,13 @@
 /**
  * Login session for one API origin: loads the stored credential, refreshes
  * OAuth access tokens before they expire (and once after a 401), and saves
- * rotated refresh tokens.
+ * rotated refresh tokens. Refreshes are serialised across processes with a
+ * lock file and the store is re-read under the lock, so many `growcodes`
+ * processes (for example the agents of `growcodes listen`, each with its own
+ * `growcodes mcp` proxy) never reuse one rotating refresh token.
  */
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 import {
   ACCESS_TOKEN_REFRESH_SKEW_SECONDS,
   CLI_OAUTH_CLIENT_ID,
@@ -10,6 +15,7 @@ import {
 } from './constants.js';
 import type { ConfigStore } from './config-store.js';
 import { authError } from './errors.js';
+import { withFileLock } from './file-lock.js';
 import type { TokenProvider } from './http.js';
 import { refreshTokens, type TokenSet } from './oauth.js';
 import type { Runtime } from './runtime.js';
@@ -35,6 +41,7 @@ export function credentialKindOf(token: string): PlatformCredentialKind {
 /** Token provider bound to one API origin. */
 export class AuthSession implements TokenProvider {
   private cached: StoredCredential | null | undefined;
+  private inflight: Promise<StoredCredential> | null = null;
 
   /**
    * @param rt - Runtime.
@@ -72,16 +79,38 @@ export class AuthSession implements TokenProvider {
   async getToken(): Promise<string> {
     const credential = await this.credential();
     if (!credential) throw authError();
-    const expiresAt = credential.expiresAt
-      ? Date.parse(credential.expiresAt)
-      : NaN;
-    const expiring =
-      Number.isFinite(expiresAt) &&
-      expiresAt - ACCESS_TOKEN_REFRESH_SKEW_SECONDS * 1000 <= this.rt.now();
-    if (!expiring) return credential.accessToken;
+    if (!this.expiring(credential)) return credential.accessToken;
     if (!credential.refreshToken)
       throw authError('Your login expired. Run `growcodes login`.');
     return (await this.refresh(credential)).accessToken;
+  }
+
+  /**
+   * Whether an access token expires within the refresh skew.
+   *
+   * @param credential - Credential.
+   */
+  private expiring(credential: StoredCredential): boolean {
+    const expiresAt = credential.expiresAt
+      ? Date.parse(credential.expiresAt)
+      : NaN;
+    return (
+      Number.isFinite(expiresAt) &&
+      expiresAt - ACCESS_TOKEN_REFRESH_SKEW_SECONDS * 1000 <= this.rt.now()
+    );
+  }
+
+  /** Lock file that serialises refreshes of this API origin across processes. */
+  get refreshLockFile(): string {
+    const id = createHash('sha256')
+      .update(this.apiUrl)
+      .digest('hex')
+      .slice(0, 16);
+    return path.join(
+      path.dirname(this.config.file),
+      'locks',
+      `refresh-${id}.lock`,
+    );
   }
 
   /**
@@ -94,24 +123,53 @@ export class AuthSession implements TokenProvider {
   }
 
   /**
-   * Exchanges the refresh token and stores the rotated pair.
+   * Exchanges the refresh token and stores the rotated pair. One refresh at a
+   * time per process (shared promise) and across processes (lock file); under
+   * the lock the store is read again, and a token another process already
+   * refreshed is used instead of refreshing a second time.
    *
-   * @param credential - Current credential.
+   * @param credential - Credential whose access token is expiring or was refused.
    */
-  private async refresh(
+  private refresh(credential: StoredCredential): Promise<StoredCredential> {
+    this.inflight ??= withFileLock(this.refreshLockFile, () =>
+      this.refreshLocked(credential),
+    ).finally(() => {
+      this.inflight = null;
+    });
+    return this.inflight;
+  }
+
+  /**
+   * Refresh body, run while holding the lock.
+   *
+   * @param credential - Credential seen before taking the lock.
+   */
+  private async refreshLocked(
     credential: StoredCredential,
   ): Promise<StoredCredential> {
+    const latest = await this.store.load(this.apiUrl).catch(() => null);
+    if (
+      latest &&
+      latest.accessToken !== credential.accessToken &&
+      !this.expiring(latest)
+    ) {
+      this.cached = latest;
+      return latest;
+    }
+    const base = latest?.refreshToken ? latest : credential;
+    if (!base.refreshToken)
+      throw authError('Your login expired. Run `growcodes login`.');
     const set = await refreshTokens(
       {
         fetch: this.rt.fetch,
         apiUrl: this.apiUrl,
         now: this.rt.now,
         sleep: this.rt.sleep,
-        clientId: credential.clientId ?? CLI_OAUTH_CLIENT_ID,
+        clientId: base.clientId ?? CLI_OAUTH_CLIENT_ID,
       },
-      credential.refreshToken as string,
+      base.refreshToken,
     );
-    return this.saveTokenSet(set, credential.clientId);
+    return this.saveTokenSet(set, base.clientId);
   }
 
   /**

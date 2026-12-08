@@ -43,10 +43,12 @@ function oauthDeps(ctx: CommandContext): OAuthDeps {
  *
  * @param ctx - Command context.
  * @param projectId - Optional project the session works on.
+ * @param load - Listener capacity and busy slots (`growcodes listen`).
  */
 export async function sendHeartbeat(
   ctx: CommandContext,
   projectId?: string,
+  load?: { capacity: number; busy: number },
 ): Promise<boolean> {
   const credential = await ctx.session.credential().catch(() => null);
   if (!credential || credential.kind === 'api_key') return false;
@@ -56,6 +58,7 @@ export async function sendHeartbeat(
     clientVersion: VERSION,
     transport: 'cli',
     ...(projectId ? { projectId } : {}),
+    ...(load ? { capacity: load.capacity, busy: load.busy } : {}),
   };
   try {
     await ctx.api().request('POST', 'harness/sessions/heartbeat', { body });

@@ -9,7 +9,8 @@ the `growcodes` CLI. The Grow Codes skills pack v{{version}} is installed.
 - For any Grow Codes project task, use the `grow-project-basics` skill first, then the skill it points
   to: `grow-brainstorm-specification` (call `grow_review_specification` before planning; interview
   the user when the specification is empty or thin), `grow-work-next-step` (claim, work, validate and
-  submit workflow nodes; listening mode with `grow_wait_for_work`; stopping a run with
+  submit workflow nodes; listening mode with `grow_wait_for_work`, working every waiting lease in
+  parallel; swarm sub-tasks; `growcodes listen` for up to 80 jobs at once; stopping a run with
   `grow_stop_run`), `grow-system-design`, `grow-database-design`, `grow-implement-code` or
   `grow-stack-ops`.
 - Always follow the `grow-safety` skill. In short: never use computer use, screen control or browser

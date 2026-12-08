@@ -1,0 +1,414 @@
+/**
+ * `growcodes listen`: receive Grow AI work over a live event stream and run up
+ * to 80 jobs at once, each with its own local agent (Codex, Claude Code or a
+ * custom command) that uses the Grow tools through `growcodes mcp`.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { flagBool, flagNumber, flagString } from '../args.js';
+import { ENV } from '../constants.js';
+import { CliError, EXIT_CODES, usageError } from '../errors.js';
+import {
+  LISTEN_AGENTS,
+  buildAgentPlan,
+  splitArgs,
+  type ListenAgent,
+  type McpLaunch,
+} from '../listen/agents.js';
+import {
+  Listener,
+  defaultWorkdir,
+  type ListenReporter,
+  type ListenerState,
+} from '../listen/scheduler.js';
+import { HarnessEventStream, abortableSleep } from '../listen/sse.js';
+import { redactSecrets, redactValue } from '../redact.js';
+import { HARNESS_MAX_PARALLEL_LEASES } from '../wire-types.js';
+import { sendHeartbeat } from './auth.js';
+import type { CommandContext, CommandDef } from './types.js';
+
+/** Default number of jobs run at once. */
+export const LISTEN_DEFAULT_CONCURRENCY = 8;
+
+/**
+ * Validates `--concurrency`.
+ *
+ * @param value - Flag value.
+ */
+export function listenConcurrency(value: number | undefined): number {
+  if (value === undefined) return LISTEN_DEFAULT_CONCURRENCY;
+  if (
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > HARNESS_MAX_PARALLEL_LEASES
+  )
+    throw usageError(
+      `--concurrency must be a whole number from 1 to ${HARNESS_MAX_PARALLEL_LEASES}`,
+    );
+  return value;
+}
+
+/**
+ * Picks the agent: `--agent`, else custom when `--exec` is given, else Codex
+ * or Claude Code, whichever is installed.
+ *
+ * @param ctx - Command context.
+ */
+async function resolveAgent(ctx: CommandContext): Promise<ListenAgent> {
+  const flag = flagString(ctx.args.flags, 'agent');
+  const exec = flagString(ctx.args.flags, 'exec');
+  if (flag !== undefined && !LISTEN_AGENTS.includes(flag as ListenAgent))
+    throw usageError(`--agent must be one of ${LISTEN_AGENTS.join(', ')}`);
+  if (exec !== undefined && flag !== undefined && flag !== 'custom')
+    throw usageError('--exec works only with --agent custom');
+  if (flag === 'custom' && !exec?.trim())
+    throw usageError('--agent custom needs --exec "<command>"');
+  if (flag) return flag as ListenAgent;
+  if (exec?.trim()) return 'custom';
+  for (const agent of ['codex', 'claude'] as const)
+    if (await ctx.rt.runner.which(agent)) return agent;
+  throw usageError(
+    'Neither `codex` nor `claude` is on PATH. Install one, or run your own agent with --agent custom --exec "<command>".',
+  );
+}
+
+/**
+ * Text for one listener event.
+ *
+ * @param name - Event name.
+ * @param data - Details.
+ */
+export function describeListenEvent(
+  name: string,
+  data: Record<string, unknown>,
+): string {
+  const lease = String(data.leaseId ?? '');
+  switch (name) {
+    case 'listening':
+      return `Listening for Grow work (${String(data.transport)}) on ${
+        Array.isArray(data.projectIds)
+          ? `project ${(data.projectIds as string[]).join(', ')}`
+          : 'all your projects'
+      }. Ctrl+C stops.`;
+    case 'claimed':
+      return `Claimed ${lease}: ${String(data.workflow ?? '')} / ${String(data.node ?? '')}`;
+    case 'started':
+      return `Started ${String(data.agent)} for ${lease} (pid ${String(data.pid ?? '-')})`;
+    case 'accepted':
+      return `Done ${lease}: output accepted`;
+    case 'failed':
+      return `Failed ${lease}: the agent stopped without submitting${data.dir ? ` (log: ${path.join(String(data.dir), 'agent.log')})` : ''}`;
+    case 'lost':
+      return `Lost ${lease}: cancelled, expired or taken back; stopping its agent`;
+    case 'released':
+      return `Released ${lease}`;
+    case 'fallback':
+      return `Event stream not available; long-polling instead.`;
+    case 'stopping':
+      return data.force
+        ? 'Stopping the agents and releasing their leases…'
+        : `Stopping: no new work; waiting for ${String(data.running ?? 0)} running job(s). Ctrl+C again stops them.`;
+    case 'claim_failed':
+      return `Claim failed in ${String(data.projectId)}: ${String(data.message)}`;
+    case 'heartbeat_failed':
+      return `Heartbeat failed in ${String(data.projectId)}: ${String(data.message)}`;
+    case 'error':
+      return `Error${lease ? ` (${lease})` : ''}: ${String(data.message)}`;
+    default:
+      return `${name} ${JSON.stringify(data)}`;
+  }
+}
+
+/**
+ * Status line text.
+ *
+ * @param state - Counters.
+ */
+export function statusLine(state: ListenerState): string {
+  return `growcodes listen · ${state.mode} · ${state.busy}/${state.capacity} busy · ${state.waiting} waiting · ${state.accepted} done · ${state.failed} failed`;
+}
+
+/**
+ * Reporter: JSON lines on stdout with --json, else log lines on stderr plus a
+ * live status line when the terminal is interactive.
+ *
+ * @param ctx - Command context.
+ */
+function createReporter(ctx: CommandContext): ListenReporter {
+  const json = ctx.out.json;
+  const live = !json && ctx.rt.io.stdoutIsTTY;
+  const clear = live ? '\r\x1b[2K' : '';
+  let last = '';
+  return {
+    event(name, data) {
+      if (json) {
+        ctx.rt.io.stdout.write(
+          `${JSON.stringify({ event: name, at: new Date(ctx.rt.now()).toISOString(), ...(redactValue(data) as object) })}\n`,
+        );
+        return;
+      }
+      ctx.rt.io.stderr.write(
+        `${clear}${redactSecrets(describeListenEvent(name, data))}\n${live ? last : ''}`,
+      );
+    },
+    status(state) {
+      if (!live) return;
+      last = statusLine(state);
+      ctx.rt.io.stderr.write(`${clear}${last}`);
+    },
+  };
+}
+
+/**
+ * Project ids the login can use (long-poll fallback with --all).
+ *
+ * @param ctx - Command context.
+ */
+async function listProjectIds(ctx: CommandContext): Promise<string[]> {
+  const rows = await ctx.api().request<unknown>('GET', 'projects');
+  const list = Array.isArray(rows)
+    ? rows
+    : ((rows as { items?: unknown[] })?.items ?? []);
+  return list
+    .map((row) => (row as { id?: unknown })?.id)
+    .filter((id): id is string => typeof id === 'string');
+}
+
+/**
+ * Environment for child agents (strings only).
+ *
+ * @param ctx - Command context.
+ */
+function childEnvironment(ctx: CommandContext): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(ctx.rt.env))
+    if (typeof value === 'string') env[key] = value;
+  env[ENV.apiUrl] = ctx.apiUrl;
+  env[ENV.mcpUrl] = ctx.mcpUrl;
+  return env;
+}
+
+/** Listen command. */
+export const listenCommands: CommandDef[] = [
+  {
+    path: ['listen'],
+    summary:
+      'Receive Grow AI work live and run up to 80 jobs at once with local agents',
+    usage:
+      'listen [--project <id> | --all] [--concurrency <1-80>] [--agent codex|claude|custom] [--exec "<cmd>"] [--workdir <dir>] [--once] [--dry-run] [--json]',
+    details: [
+      'Opens the harness event stream (long-polls when it is not available), claims claimable',
+      'leases in batches up to the free slots, and starts one local agent per lease in',
+      '<workdir>/<leaseId>/ (PROMPT.md, instructions.json, mcp.json, agent.log). Each agent gets the',
+      'Grow tools through `growcodes mcp`, reads its instructions, works and submits. The listener',
+      'keeps every lease alive with one batch heartbeat, stops an agent whose lease was cancelled,',
+      'and fails a lease whose agent exited without submitting.',
+      '',
+      'Agents: codex (`codex exec`), claude (`claude -p`), or custom: --exec "<command>" gets the',
+      'prompt on stdin and GROW_LEASE_ID, GROW_PROJECT_ID, GROW_API_URL, GROW_MCP_URL.',
+      'Without --agent it uses codex or claude, whichever is installed.',
+      'Permissions (no prompts, confined to the job folder): codex runs with -s workspace-write,',
+      "approval_policy='never' and the Grow tools approved; claude with --permission-mode dontAsk and",
+      'only mcp__grow__* plus Read/Edit/Write under the job folder allowed. --agent-args "<flags>"',
+      'replaces these permission flags (keep the Grow tools allowed).',
+      '',
+      'Swarm sub-tasks get priority; leases that are not sub-tasks use at most',
+      'concurrency - ceil(concurrency / 4) slots so sub-tasks always find a free slot.',
+      'With --concurrency 1 the one slot takes either, so sub-tasks cannot run in parallel.',
+      '',
+      'Ctrl+C: stop claiming, release leases that have not started, let running agents finish.',
+      'Ctrl+C again: stop the agents and release their leases.',
+    ].join('\n'),
+    flags: {
+      all: {
+        type: 'boolean',
+        description: 'Listen on every project this login may use',
+      },
+      concurrency: {
+        type: 'number',
+        description: `Jobs at once (1-${HARNESS_MAX_PARALLEL_LEASES}, default ${LISTEN_DEFAULT_CONCURRENCY})`,
+      },
+      agent: {
+        type: 'string',
+        description: 'codex, claude or custom (default: the one installed)',
+      },
+      exec: {
+        type: 'string',
+        description: 'Custom agent command line (prompt on stdin)',
+      },
+      model: {
+        type: 'string',
+        description: 'Model for codex or claude agents',
+      },
+      'agent-args': {
+        type: 'string',
+        description:
+          'Replace the default permission flags of codex or claude (one quoted string)',
+      },
+      workdir: {
+        type: 'string',
+        description: 'Folder for the job folders (default <config dir>/listen)',
+      },
+      once: {
+        type: 'boolean',
+        description: 'Exit after the first batch of jobs finished',
+      },
+      'keep-files': {
+        type: 'boolean',
+        description: 'Keep the job folders of accepted jobs too',
+      },
+      'dry-run': {
+        type: 'boolean',
+        description: 'Show what would run; claim nothing',
+      },
+    },
+    async run(ctx) {
+      const all = flagBool(ctx.args.flags, 'all');
+      if (all && flagString(ctx.args.flags, 'project'))
+        throw usageError('Use either --project or --all');
+      const concurrency = listenConcurrency(
+        flagNumber(ctx.args.flags, 'concurrency'),
+      );
+      const agent = await resolveAgent(ctx);
+      const exec = flagString(ctx.args.flags, 'exec');
+      const model = flagString(ctx.args.flags, 'model');
+      if (model !== undefined && !/^[A-Za-z0-9._:/-]{1,100}$/.test(model))
+        throw usageError('Invalid --model');
+      const agentArgsText = flagString(ctx.args.flags, 'agent-args');
+      let agentArgs: string[] | undefined;
+      if (agentArgsText !== undefined) {
+        if (agent === 'custom')
+          throw usageError(
+            '--agent-args works only with --agent codex or claude',
+          );
+        try {
+          agentArgs = splitArgs(agentArgsText);
+        } catch (error) {
+          throw usageError((error as Error).message);
+        }
+      }
+      const projectIds = all ? null : [await ctx.projectId()];
+      const workdirFlag = flagString(ctx.args.flags, 'workdir');
+      const workdir = workdirFlag
+        ? path.resolve(ctx.rt.cwd, workdirFlag)
+        : defaultWorkdir(ctx.configDir);
+      const mcp: McpLaunch = {
+        command: ctx.rt.execPath,
+        args: [
+          ctx.rt.scriptPath,
+          'mcp',
+          '--api-url',
+          ctx.apiUrl,
+          '--mcp-url',
+          ctx.mcpUrl,
+        ],
+      };
+      if (flagBool(ctx.args.flags, 'dry-run')) {
+        const sample = path.join(workdir, '<leaseId>');
+        const plan = buildAgentPlan(agent, {
+          dir: sample,
+          prompt: '',
+          mcp,
+          mcpConfigFile: path.join(sample, 'mcp.json'),
+          exec,
+          model,
+          agentArgs,
+          env: {},
+        });
+        const installed =
+          agent === 'custom' ? null : await ctx.rt.runner.which(agent);
+        ctx.out.result(
+          {
+            dryRun: true,
+            projectIds,
+            concurrency,
+            agent,
+            agentFound: agent === 'custom' ? null : Boolean(installed),
+            command: plan.command,
+            args: plan.args,
+            promptOnStdin: true,
+            workdir,
+            mcp,
+          },
+          () =>
+            [
+              `Would listen on ${projectIds ? `project ${projectIds[0]}` : 'all your projects'} and run up to ${concurrency} job(s) at once.`,
+              `Agent: ${agent}${agent !== 'custom' && !installed ? ' (NOT FOUND on PATH)' : ''}`,
+              `Per job: ${[plan.command, ...plan.args].join(' ')}  (prompt on stdin)`,
+              `Job folders: ${workdir}`,
+              'Nothing was claimed.',
+            ].join('\n'),
+        );
+        return;
+      }
+      if (agent !== 'custom' && !(await ctx.rt.runner.which(agent)))
+        throw usageError(`\`${agent}\` is not on PATH`);
+      const spawner = ctx.rt.agentSpawner;
+      if (!spawner)
+        throw new CliError(
+          'Starting local agents is not supported here',
+          'unsupported',
+          EXIT_CODES.usage,
+        );
+      // Fails early (exit 3) when not logged in.
+      await ctx.session.getToken();
+      const reporter = createReporter(ctx);
+      const events = new HarnessEventStream({
+        apiUrl: ctx.apiUrl,
+        fetch: ctx.rt.fetch,
+        tokens: ctx.session,
+        projectIds,
+        log: (line) => reporter.event('error', { message: line }),
+      });
+      const listener = new Listener({
+        api: ctx.api(),
+        events,
+        spawner,
+        projectIds,
+        listProjects: () => listProjectIds(ctx),
+        concurrency,
+        agent,
+        exec,
+        model,
+        agentArgs,
+        workdir,
+        once: flagBool(ctx.args.flags, 'once'),
+        keepJobFiles: flagBool(ctx.args.flags, 'keep-files'),
+        removeDir: (dir) => fs.rm(dir, { recursive: true, force: true }),
+        mcp,
+        childEnv: childEnvironment(ctx),
+        apiUrl: ctx.apiUrl,
+        mcpUrl: ctx.mcpUrl,
+        reporter,
+        sessionHeartbeat: async (busy) => {
+          await sendHeartbeat(ctx, projectIds?.[0], {
+            capacity: concurrency,
+            busy,
+          });
+        },
+        sleep: abortableSleep,
+      });
+      const unsubscribe = ctx.rt.onInterrupt?.(() => listener.stop());
+      let summary;
+      try {
+        summary = await listener.run();
+      } finally {
+        unsubscribe?.();
+        if (!ctx.out.json && ctx.rt.io.stdoutIsTTY)
+          ctx.rt.io.stderr.write('\r\x1b[2K');
+      }
+      if (ctx.out.json)
+        ctx.rt.io.stdout.write(
+          `${JSON.stringify({ event: 'summary', ...summary })}\n`,
+        );
+      else
+        ctx.rt.io.stderr.write(
+          `Stopped listening: ${summary.accepted} done, ${summary.failed} failed, ${summary.lost} lost, ${summary.released} released.\n`,
+        );
+      return summary.failed + summary.lost > 0 &&
+        flagBool(ctx.args.flags, 'once')
+        ? EXIT_CODES.remote
+        : EXIT_CODES.ok;
+    },
+  },
+];

@@ -1,6 +1,6 @@
 ---
 name: grow-prepare-harness
-description: Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS and the Node.js and growcodes CLI versions, then follow the steps it returns - ask the user before installing or updating the growcodes CLI or changing the app's config, install it with the command for the OS, run growcodes setup for this Grow environment, restart and verify. If the user says no, continue with the MCP tools and the skills served as grow://skills resources.
+description: Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 80 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources.
 antigravity: workflow
 ---
 
@@ -45,14 +45,14 @@ reconfigured without the user's yes.**
 | `needs_update`      | The CLI is older than needed or recommended    | Ask, update it, check the version     |
 | `needs_setup`       | The CLI is not set up for this environment/app | Ask, run `growcodes setup`, restart   |
 | `ready`             | Everything is in place                         | Go on with the user's task            |
-| `ready_without_cli` | The user does not want the CLI                 | Go on with the MCP tools (section 6)  |
+| `ready_without_cli` | The user does not want the CLI                 | Go on with the MCP tools (section 7)  |
 
 Work through `steps` in order. For each step:
 
 - When `askUserFirst` is true, tell the user what `explain` says and show the exact commands for
   their OS (`commands.<os>`, or `commands.any`). Run them only after the user says yes. One yes
   covers one step; do not chain other changes onto it.
-- Check the output against `expect`. On a failure, see section 5 before you try anything else.
+- Check the output against `expect`. On a failure, see section 6 before you try anything else.
 - After the step, run the checks of step 1 again and call `grow_prepare_harness` with the new
   results. Stop when the status is `ready` or `ready_without_cli`. Then go on with the user's task;
   when they want to start steps in User Panel and have you do the AI work, use listening mode of
@@ -101,7 +101,34 @@ MCP servers. Tell the user, and continue in the new session.
 
 Verify (step `verify`): `growcodes --version` and `growcodes doctor`. Report what it says.
 
-## 5. Troubleshooting
+## 5. Run many jobs at once: `growcodes listen`
+
+A workflow step can start many AI nodes at once (up to 80). A chat session works them a few at a
+time; the CLI can run all of them in parallel. When the user wants that, suggest (do not start it
+yourself in the background):
+
+- `growcodes listen --project <projectId>` (or `--all` for every project). It keeps a live
+  connection to Grow, receives each job the moment it is waiting, claims as many as there are free
+  slots, and starts one local agent per job. Each agent gets the Grow tools through
+  `growcodes mcp`, reads its instructions, works and submits; the listener keeps every job alive
+  and fails a job whose agent stopped without submitting.
+- `--concurrency <1-80>` (default 8): jobs at once. Start small; every job is a full agent run on
+  the user's machine and subscription. A quarter of the slots stay free for swarm sub-tasks; with
+  `--concurrency 1` sub-tasks cannot run in parallel.
+- Agents run without prompts, limited to the Grow tools and their job folder;
+  `--agent-args "<flags>"` replaces those permission flags (ask the user first).
+- `--agent codex` (`codex exec`), `--agent claude` (`claude -p`), or `--agent custom --exec "<cmd>"`
+  for any other agent (the prompt arrives on stdin, with `GROW_LEASE_ID` and `GROW_PROJECT_ID`).
+  Without `--agent` it uses whichever of Codex and Claude Code is installed.
+- `--dry-run` shows what would run and claims nothing; `--once` exits after the first batch;
+  `--json` prints one JSON line per event.
+- Ctrl+C stops claiming and lets running jobs finish; Ctrl+C again stops them and releases their
+  leases.
+
+While it runs, User Panel shows the CLI as listening. The user can keep using this chat for other
+work: do not also claim the same project's leases here.
+
+## 6. Troubleshooting
 
 - **`growcodes` not found after install (PATH).** macOS and Linux: the installer links
   `~/.local/bin/growcodes`; add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile (ask
@@ -129,7 +156,7 @@ Verify (step `verify`): `growcodes --version` and `growcodes doctor`. Report wha
   `growcodes` project commands in a terminal (`growcodes login`, after the user agrees); the MCP
   tools in this app use the app's own connection.
 
-## 6. If the user says no
+## 7. If the user says no
 
 - Accept it and do not ask again in this session. Call `grow_prepare_harness` with
   `userDeclinedCli: true`; it returns `ready_without_cli`.
