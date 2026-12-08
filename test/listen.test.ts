@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildAgentPlan,
+  extractFinalMessage,
   defaultAgentArgs,
   splitArgs,
   buildLeasePrompt,
@@ -136,6 +137,8 @@ function fakeApi(state: {
   claimable: HarnessNodeLease[];
   accepted?: Set<string>;
   lost?: Map<string, string>;
+  /** Simulates a server that ignores `max` and hands out every eligible lease. */
+  overClaim?: boolean;
 }) {
   const calls: Array<{ method: string; path: string; body?: unknown }> = [];
   const api: ListenApi = {
@@ -156,7 +159,7 @@ function fakeApi(state: {
             (!req.leaseIds || req.leaseIds.includes(l.leaseId)) &&
             (req.includeSubtasks !== false || !l.parentLeaseId),
         );
-        const taken = eligible.slice(0, req.max);
+        const taken = state.overClaim ? eligible : eligible.slice(0, req.max);
         state.claimable = state.claimable.filter((l) => !taken.includes(l));
         return {
           claimed: taken.map((l) => ({
@@ -441,6 +444,23 @@ describe('HarnessEventStream against a local SSE server', () => {
   });
 });
 
+describe('final message fallback', () => {
+  it('reads the last codex agent_message and the claude result', () => {
+    const codexLog = [
+      '{"type":"thread.started"}',
+      '{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"draft"}}',
+      'some stderr line',
+      '{"type":"item.completed","item":{"id":"2","type":"agent_message","text":"{\\"ok\\":true}"}}',
+      '{"type":"turn.completed"}',
+    ].join('\n');
+    expect(extractFinalMessage(codexLog)).toBe('{"ok":true}');
+    const claudeLog =
+      '{"type":"assistant"}\n{"type":"result","subtype":"success","result":"done"}\n';
+    expect(extractFinalMessage(claudeLog)).toBe('done');
+    expect(extractFinalMessage('no json here')).toBeNull();
+  });
+});
+
 describe('agent command lines', () => {
   const mcp = {
     command: '/usr/bin/node',
@@ -469,12 +489,14 @@ describe('agent command lines', () => {
       "mcp_servers.grow.args=['/opt/g/bin/growcodes.js', 'mcp']",
       '-c',
       "mcp_servers.grow.default_tools_approval_mode='approve'",
+      '-c',
+      "mcp_servers.grow.env_vars=['GROWCODES_CONFIG_DIR', 'GROWCODES_TOKEN_STORE', 'GROWCODES_TOKEN', 'GROWCODES_API_URL', 'GROWCODES_MCP_URL', 'GROWCODES_PROJECT', 'HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']",
       '-s',
       'workspace-write',
       '-c',
       "approval_policy='never'",
       '-c',
-      "projects.'/w/L1'.trust_level='trusted'",
+      `projects={ '/w/L1' = { trust_level = "trusted" } }`,
       '-m',
       'gpt-5',
       '-',
@@ -579,6 +601,34 @@ describe('agent command lines', () => {
 });
 
 describe('Listener', () => {
+  it('releases leases a server returns beyond the slots it asked for', async () => {
+    const all = Array.from({ length: 6 }, (_, i) => lease(`X${i}`, i));
+    const state = {
+      claimable: all.slice(),
+      accepted: new Set<string>(),
+      overClaim: true,
+    };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const { listener } = makeListener({
+      api,
+      spawner,
+      concurrency: 2,
+      events: snapshotSource(all.slice()),
+    });
+    const running = listener.run();
+    await until(
+      () =>
+        calls.filter((c) => c.path.endsWith('/release')).length === 5 &&
+        spawner.procs.length === 1,
+    );
+    // concurrency 2 → 1 regular slot (one stays free for sub-tasks).
+    expect(spawner.procs).toHaveLength(1);
+    listener.stop();
+    for (const proc of spawner.procs) proc.exit(0);
+    await running.catch(() => undefined);
+  });
+
   it('claims in batches up to the free slots and never runs more agents than --concurrency', async () => {
     const all = Array.from({ length: 7 }, (_, i) => lease(`L${i}`, i));
     const state = { claimable: all.slice(), accepted: new Set<string>() };

@@ -302,6 +302,14 @@ export const listenCommands: CommandDef[] = [
           '--mcp-url',
           ctx.mcpUrl,
         ],
+        // Non-secret settings so the proxy finds this sign-in; Codex gets the
+        // same names through env_vars, Claude through its MCP config.
+        env: Object.fromEntries(
+          [
+            ['GROWCODES_CONFIG_DIR', ctx.configDir],
+            ['GROWCODES_TOKEN_STORE', ctx.rt.env.GROWCODES_TOKEN_STORE],
+          ].filter((entry): entry is [string, string] => Boolean(entry[1])),
+        ),
       };
       if (flagBool(ctx.args.flags, 'dry-run')) {
         const sample = path.join(workdir, '<leaseId>');

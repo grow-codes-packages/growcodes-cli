@@ -5,6 +5,7 @@
  * one batch heartbeat, stops agents whose lease was lost, and fails leases
  * whose agent exited without submitting.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { CliError } from '../errors.js';
 import type { RequestOptions } from '../http.js';
@@ -20,10 +21,12 @@ import {
   type HarnessNodeLease,
   type HarnessStreamLeaseEvent,
   type HarnessStreamRunEvent,
+  type HarnessSubmitResult,
   type HarnessWaitForWorkResult,
 } from '../wire-types.js';
 import {
   buildAgentPlan,
+  extractFinalMessage,
   writeJobFiles,
   type AgentProcess,
   type AgentSpawner,
@@ -584,7 +587,27 @@ export class Listener {
         for (const [id, p] of this.pending)
           if (p.projectId === projectId && !p.subtask) this.pending.delete(id);
       }
-      for (const claim of claimed) this.startJob(projectId, claim);
+      // Never run more than the slots we asked for: a server that returns
+      // extra leases gets them back at once so another worker can take them.
+      const room = subtaskClaim ? this.free() : this.freeRegular();
+      const accepted = claimed.slice(0, Math.max(0, Math.min(body.max, room)));
+      for (const extra of claimed.slice(accepted.length)) {
+        this.options.reporter.event('released_extra', {
+          leaseId: extra.lease.leaseId,
+          projectId,
+        });
+        void this.options.api
+          .request(
+            'POST',
+            nodesPath(
+              projectId,
+              `${encodeURIComponent(extra.lease.leaseId)}/release`,
+            ),
+            { body: {} },
+          )
+          .catch(() => undefined);
+      }
+      for (const claim of accepted) this.startJob(projectId, claim);
       if (claimed.length > 0 && this.options.once) this.claimingDone = true;
       this.status();
       if (claimed.length === 0 && !subtaskClaim) break;
@@ -675,6 +698,7 @@ export class Listener {
         agentArgs: this.options.agentArgs,
         env: {
           ...this.options.childEnv,
+          ...(this.options.mcp.env ?? {}),
           GROW_LEASE_ID: lease.leaseId,
           GROW_PROJECT_ID: job.projectId,
           GROW_API_URL: this.options.apiUrl,
@@ -747,6 +771,13 @@ export class Listener {
     const lost = state.lost?.find((l) => l.leaseId === job.lease.leaseId);
     if (lost) return lost.status === 'accepted' ? 'accepted' : 'lost';
     if (job.killedByUser) return this.release(job);
+    // The agent finished cleanly and printed an answer but never submitted
+    // it (for example its Grow tools were unavailable): submit that answer
+    // for it. The server validates it exactly like a submit from the agent.
+    if (exit.code === 0 && !exit.error) {
+      const fallback = await this.submitFinalMessage(job);
+      if (fallback) return fallback;
+    }
     const why = exit.error
       ? `could not start (${exit.error})`
       : `exited with code ${exit.code ?? 'null'}`;
@@ -755,6 +786,58 @@ export class Listener {
       job,
       `Local ${this.options.agent} agent ${why} without submitting the output.${tail ? ` stderr: ${tail}` : ''}`,
     );
+  }
+
+  /**
+   * Submits the agent's final message when it ended without submitting.
+   *
+   * @param job - Job whose agent exited with code 0.
+   * @returns `accepted`, `failed` (rejected output) or null (no answer found).
+   */
+  private async submitFinalMessage(job: Job): Promise<JobOutcome | null> {
+    if (!job.dir || this.options.agent === 'custom') return null;
+    let log: string;
+    try {
+      log = await fs.promises.readFile(path.join(job.dir, 'agent.log'), 'utf8');
+    } catch {
+      return null;
+    }
+    const text = extractFinalMessage(log);
+    if (!text) return null;
+    let output: unknown = text;
+    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text);
+    const candidate = fenced ? fenced[1] : text;
+    try {
+      output = JSON.parse(candidate);
+    } catch {
+      output = text;
+    }
+    try {
+      const result = await this.options.api.request<HarnessSubmitResult>(
+        'POST',
+        nodesPath(
+          job.projectId,
+          `${encodeURIComponent(job.lease.leaseId)}/submit`,
+        ),
+        { body: { output } },
+      );
+      this.options.reporter.event('submitted_final_message', {
+        leaseId: job.lease.leaseId,
+        accepted: result?.accepted !== false,
+      });
+      if (result?.accepted === false)
+        return this.fail(
+          job,
+          `Local ${this.options.agent} agent did not submit; its final answer was rejected: ${JSON.stringify(result.errors ?? []).slice(0, 1500)}`,
+        );
+      return 'accepted';
+    } catch (error) {
+      this.options.reporter.event('error', {
+        leaseId: job.lease.leaseId,
+        message: redactSecrets((error as Error)?.message ?? String(error)),
+      });
+      return null;
+    }
   }
 
   /**

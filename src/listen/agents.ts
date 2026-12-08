@@ -24,6 +24,8 @@ export type ListenAgent = (typeof LISTEN_AGENTS)[number];
 export interface McpLaunch {
   command: string;
   args: string[];
+  /** Non-secret settings written into Claude's MCP config (never tokens). */
+  env?: Record<string, string>;
 }
 
 /** A fully resolved child process to start. */
@@ -144,7 +146,8 @@ export function defaultAgentArgs(
       '-c',
       "approval_policy='never'",
       '-c',
-      `projects.${tomlString(dir)}.trust_level='trusted'`,
+      // Inline table: a dotted key breaks when the folder path has a dot.
+      `projects={ ${tomlString(dir)} = { trust_level = "trusted" } }`,
     ];
   return [
     '--allowedTools',
@@ -243,6 +246,10 @@ export function buildAgentPlan(
         `mcp_servers.${MCP_SERVER_NAME}.args=${tomlArray(options.mcp.args)}`,
         '-c',
         `mcp_servers.${MCP_SERVER_NAME}.default_tools_approval_mode='approve'`,
+        // Codex starts MCP servers with a filtered environment: forward the
+        // CLI's own settings so the proxy finds the listener's sign-in.
+        '-c',
+        `mcp_servers.${MCP_SERVER_NAME}.env_vars=${tomlArray(MCP_FORWARDED_ENV)}`,
         ...(options.agentArgs ?? defaultAgentArgs('codex', options.dir)),
         ...(options.model ? ['-m', options.model] : []),
         // The prompt is read from stdin.
@@ -269,6 +276,63 @@ export function buildAgentPlan(
 }
 
 /**
+ * Environment variables the `growcodes mcp` proxy needs from the listener
+ * (names only; values come from the listener's environment, never a file).
+ */
+export const MCP_FORWARDED_ENV: readonly string[] = [
+  'GROWCODES_CONFIG_DIR',
+  'GROWCODES_TOKEN_STORE',
+  'GROWCODES_TOKEN',
+  'GROWCODES_API_URL',
+  'GROWCODES_MCP_URL',
+  'GROWCODES_PROJECT',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'XDG_CONFIG_HOME',
+  'XDG_RUNTIME_DIR',
+  'DBUS_SESSION_BUS_ADDRESS',
+];
+
+/**
+ * Pulls the agent's final answer out of its log: the last `agent_message`
+ * of `codex exec --json`, or the `result` of Claude's stream-json. Used when
+ * an agent printed a complete answer but did not submit it.
+ *
+ * @param log - Agent stdout/stderr log text.
+ * @returns The final message text, or null.
+ */
+export function extractFinalMessage(log: string): string | null {
+  let last: string | null = null;
+  for (const line of log.split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text.startsWith('{')) continue;
+    let event: Record<string, unknown>;
+    try {
+      event = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const item = event.item as Record<string, unknown> | undefined;
+    if (
+      event.type === 'item.completed' &&
+      item &&
+      (item.type === 'agent_message' || item.item_type === 'agent_message') &&
+      typeof item.text === 'string'
+    )
+      last = item.text;
+    else if (
+      event.type === 'result' &&
+      event.subtype === 'success' &&
+      typeof event.result === 'string'
+    )
+      last = event.result;
+  }
+  const trimmed = last?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
  * Claude Code MCP config file content for the child.
  *
  * @param mcp - How to start the proxy.
@@ -281,6 +345,7 @@ export function claudeMcpConfig(mcp: McpLaunch): string {
           type: 'stdio',
           command: mcp.command,
           args: mcp.args,
+          ...(mcp.env && Object.keys(mcp.env).length ? { env: mcp.env } : {}),
         },
       },
     },
