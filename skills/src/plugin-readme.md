@@ -9,9 +9,9 @@ a stack service, without SSH.
 
 - The `{{mcpServerName}}` MCP server ({{mcpUrl}}). Claude asks you to sign in to Grow Codes with OAuth
   the first time a tool is used; on the consent screen you choose the projects and scopes Claude may use.
-- Nine skills: `grow-prepare-harness`, `grow-project-basics`, `grow-brainstorm-specification`,
+- Ten skills: `grow-prepare-harness`, `grow-project-basics`, `grow-brainstorm-specification`,
   `grow-work-next-step`, `grow-system-design`, `grow-database-design`, `grow-implement-code`,
-  `grow-stack-ops` and `grow-safety`.
+  `grow-frontend-design`, `grow-stack-ops` and `grow-safety`.
 
 ## Use
 

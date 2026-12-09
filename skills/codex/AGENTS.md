@@ -1,10 +1,10 @@
-<!-- grow-codes:begin v1.4.3 -->
+<!-- grow-codes:begin v1.5.0 -->
 <!-- Generated from skills/src/agents-snippet.md. Append this block to ~/.codex/AGENTS.md or a project AGENTS.md; replace everything between the grow-codes markers on update. -->
 
 ## Grow Codes
 
 This machine is connected to Grow Codes through the `grow` MCP server (https://mcp.grow.codes/mcp) and
-the `growcodes` CLI. The Grow Codes skills pack v1.4.3 is installed.
+the `growcodes` CLI. The Grow Codes skills pack v1.5.0 is installed.
 
 - At the start of a session, call `grow_prepare_harness` once and follow the `grow-prepare-harness`
   skill: it checks the `growcodes` CLI and the installed skills for this Grow environment and asks
@@ -14,7 +14,8 @@ the `growcodes` CLI. The Grow Codes skills pack v1.4.3 is installed.
   the user when the specification is empty or thin), `grow-work-next-step` (claim, work, validate and
   submit workflow nodes; listening mode with `grow_wait_for_work`, working every waiting lease in
   parallel; swarm sub-tasks; `growcodes listen` for up to 80 jobs at once; stopping a run with
-  `grow_stop_run`), `grow-system-design`, `grow-database-design`, `grow-implement-code` or
+  `grow_stop_run`), `grow-system-design`, `grow-database-design`, `grow-implement-code`,
+  `grow-frontend-design` (design, page patterns and screenshot review for a project's UI) or
   `grow-stack-ops`.
 - Always follow the `grow-safety` skill. In short: never use computer use, screen control or browser
   automation on the Grow User Panel or any Grow website (ask the user to do panel-only actions);

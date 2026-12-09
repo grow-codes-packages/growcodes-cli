@@ -867,7 +867,8 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);
     assert.deepEqual(source.tools.cli.listen, []);
     assert.ok(source.tools.cli.workflow.includes('subtasks'));
-    assert.match(source.version, /^1\.4\.\d+$/);
+    const [major, minor] = source.version.split('.').map(Number);
+    assert.ok(major > 1 || (major === 1 && minor >= 4), source.version);
   });
 
   it('listening mode works the batch in parallel: claim all, one sub-agent per lease, batch heartbeat, or growcodes listen', () => {
@@ -919,5 +920,62 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
     ])
       assert.match(flat(readPack(path)), /growcodes listen/, path);
     assert.match(flat(readPack('codex/AGENTS.md')), /growcodes listen/);
+  });
+});
+
+describe('skills pack 1.5: grow-frontend-design', () => {
+  const body = flat(
+    source.skills.find((entry) => entry.name === 'grow-frontend-design').body,
+  );
+
+  it('carries the Apache-2.0 attribution and change header of the adapted skill', () => {
+    assert.match(body, /Adapted from Anthropic's `frontend-design` skill/);
+    assert.match(body, /Apache License 2\.0/);
+    assert.match(body, /Modified by Grow Codes/);
+    assert.match(
+      readFileSync(join(REPO_ROOT, 'NOTICE'), 'utf8'),
+      /frontend-design/,
+    );
+  });
+
+  it('locks the theme in DESIGN.md and reviews screenshots at 1440, 768 and 390 px with a pass bar', () => {
+    assert.match(body, /DESIGN\.md/);
+    for (const size of ['1440', '768', '390'])
+      assert.ok(body.includes(size), size);
+    assert.match(body, /at least 40 of 50/);
+    assert.match(body, /at most 2 rounds/);
+  });
+
+  it('names where tokens live for every catalog UI framework and every icon pack', () => {
+    for (const id of [
+      'shadcn-ui',
+      'mui',
+      'chakra-ui',
+      'mantine',
+      'ant-design',
+      'radix-themes',
+      'daisyui',
+      'vuetify',
+      'quasar',
+      'angular-material',
+      'bootstrap',
+      'lucide',
+      'heroicons',
+      'tabler-icons',
+      'phosphor',
+      'material-symbols',
+      'font-awesome-free',
+      'iconoir',
+      'radix-icons',
+      'bootstrap-icons',
+      'ionicons',
+      'mdi',
+      'ant-design-icons',
+    ])
+      assert.ok(body.includes(`\`${id}\``), id);
+  });
+
+  it('never sends the browser review to User Panel', () => {
+    assert.match(body, /never against User Panel or another Grow website/);
   });
 });

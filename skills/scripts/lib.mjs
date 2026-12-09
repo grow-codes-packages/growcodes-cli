@@ -25,6 +25,7 @@ export const REQUIRED_SKILLS = [
   'grow-system-design',
   'grow-database-design',
   'grow-implement-code',
+  'grow-frontend-design',
   'grow-stack-ops',
   'grow-safety',
 ];
