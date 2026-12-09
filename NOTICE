@@ -30,5 +30,19 @@ The CLI depends on third-party open-source packages from npm, each under its own
 licence (@modelcontextprotocol/sdk: MIT; zod: MIT; and their dependencies).
 `npm ls --all` lists them.
 
+skills/src/skills/grow-frontend-design.md (and the files generated from it) is
+adapted from the frontend-design skill by Anthropic,
+https://github.com/anthropics/skills (skills/frontend-design/SKILL.md, commit
+c82f95bc9d46711013adb11f692bcd915f559ce0), licensed under the Apache License,
+Version 2.0, and was modified by Grow Codes as stated in its header. Its
+theme-lock idea follows the Frontend Aesthetics cookbook,
+https://github.com/anthropics/claude-cookbooks
+(coding/prompting_for_frontend_aesthetics.ipynb), Copyright (c) 2023 Anthropic,
+licensed under the MIT License: permission is granted free of charge to deal in
+the software without restriction, provided the copyright notice and permission
+notice are included in all copies or substantial portions; the software is
+provided "as is", without warranty of any kind. Anthropic is not affiliated with
+and does not endorse this product.
+
 CODE_OF_CONDUCT.md is adapted from the Contributor Covenant, version 2.1,
 https://www.contributor-covenant.org, licensed under CC BY 4.0.

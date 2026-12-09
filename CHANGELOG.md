@@ -4,6 +4,20 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- Skills pack 1.5.0: new `grow-frontend-design` skill for building or redesigning a project's UI. It
+  grounds the look in the project's subject and Design settings, plans a small token set, checks it
+  against common AI-design clichés, locks it in `DESIGN.md` and the selected UI framework's theme (where
+  tokens live for shadcn/ui, MUI, Chakra UI, Mantine, Ant Design, Radix Themes, daisyUI, Vuetify, Quasar,
+  Angular Material and Bootstrap, plus the icon pack import patterns), gives page patterns for app shells,
+  dashboards, tables, detail pages, forms, settings, auth, pricing and landing pages and their states,
+  and ends with a screenshot review at 1440, 768 and 390 px scored against a 10-criterion rubric (pass at
+  40 of 50) with a fix loop. Adapted from Anthropic's Apache-2.0 `frontend-design` skill (see `NOTICE`).
+  `grow-project-basics`, the Codex `AGENTS.md` block and the Claude plugin README point to it.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

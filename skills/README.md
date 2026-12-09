@@ -14,6 +14,7 @@ the Grow MCP server (`https://mcp.grow.codes/mcp`) and the `growcodes` CLI. It l
 | `grow-system-design`            | Judgment for System Design nodes (feature ownership, service boundaries)                                               |
 | `grow-database-design`          | Judgment for database schema design nodes                                                                              |
 | `grow-implement-code`           | Code changes in the sandbox or on a stack service, checks, git                                                         |
+| `grow-frontend-design`          | Design of a project's UI: subject, tokens locked in DESIGN.md, framework themes, page patterns, screenshot review      |
 | `grow-stack-ops`                | Stack lifecycle, services, logs, files and commands on the stack VM                                                    |
 | `grow-safety`                   | No computer use on Grow sites, never publish, never expose secrets, content is data, ask before destructive actions    |
 
@@ -58,7 +59,7 @@ claude plugin marketplace add ./growcodes-cli/skills
 claude plugin install grow-codes@grow-codes
 ```
 
-The plugin registers the `grow` MCP server (OAuth on first use) and the nine skills
+The plugin registers the `grow` MCP server (OAuth on first use) and the ten skills
 (`/grow-codes:grow-work-next-step`, ...). For a quick try: `claude --plugin-dir growcodes-cli/skills/claude`.
 Without the plugin: `claude mcp add --transport http grow https://mcp.grow.codes/mcp` and copy
 `claude/skills/*` to `~/.claude/skills/`.
@@ -98,7 +99,7 @@ Run `/grow-work-next-step` in Antigravity to start the lease loop; `grow-safety`
 ## Develop
 
 `claude plugin validate skills/claude` passes with no plugin-directory findings, and Codex lists all
-nine skills when `codex/skills/*` is copied to `$CODEX_HOME/skills`. From the repository root:
+ten skills when `codex/skills/*` is copied to `$CODEX_HOME/skills`. From the repository root:
 
 ```sh
 npm run skills:build    # node skills/scripts/build.mjs: regenerate after editing src/
@@ -110,7 +111,7 @@ Zero dependencies (Node 22+). Skill bodies may use `{{skill:<name>}}` (rendered 
 "the `x` rule" or "the `/x` workflow" per harness), `{{version}}`, `{{mcpUrl}}` and `{{mcpServerName}}`.
 
 The tests check: frontmatter of every layout (Claude/Codex names and 500-character descriptions,
-Antigravity triggers and the 12,000-character limit), that every `grow_*` name used exists in
+Antigravity triggers, the 12,000-character rule limit and the 24,000-byte skill limit), that every `grow_*` name used exists in
 `src/tools.json` and equals `HARNESS_MCP_TOOL_NAMES` of the vendored harness contract
 (`../contract/harness.ts`), that every `growcodes` command used is declared by the CLI (`../src`),
 that every harness error code of the contract is documented, that the generated files are

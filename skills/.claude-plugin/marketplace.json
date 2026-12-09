@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Skills that teach Claude, Codex and Antigravity to work on Grow Codes projects through the Grow MCP server and the growcodes CLI: project context, the claim-and-submit loop for workflow nodes, system and database design, code, stack operations and safety.",
-    "version": "1.4.3"
+    "version": "1.5.0"
   },
   "plugins": [
     {
       "name": "grow-codes",
       "source": "./claude",
       "description": "Skills that teach Claude, Codex and Antigravity to work on Grow Codes projects through the Grow MCP server and the growcodes CLI: project context, the claim-and-submit loop for workflow nodes, system and database design, code, stack operations and safety.",
-      "version": "1.4.3",
+      "version": "1.5.0",
       "homepage": "https://grow.codes/docs",
       "keywords": [
         "grow-codes",
