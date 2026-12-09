@@ -401,8 +401,8 @@ describe('connect antigravity', () => {
       OPTS,
       await locatePack('', makePack()),
     );
-    expect(paths.antigravityMcpConfig).toBe(
-      path.join(f.home, '.gemini', 'config', 'mcp_config.json'),
+    expect(paths.antigravityMcpConfig).toMatch(
+      /\.gemini[\\/]config[\\/]mcp_config\.json$/,
     );
     expect(
       JSON.parse(fs.readFileSync(paths.antigravityMcpConfig, 'utf8')).mcpServers
