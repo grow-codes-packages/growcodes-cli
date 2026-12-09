@@ -1,9 +1,9 @@
 ---
-trigger: model_decision
+name: grow-project-basics
 description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
@@ -11,7 +11,7 @@ Grow Codes turns a product specification into a running software project. A proj
 steps: specification, dashboards and routes, features, release phases, domains, System Design,
 service ownership, roles, Stack Provision, database design, review and deploy, then code. Most
 steps are workflows; their AI Agent nodes can run on Grow's servers or in your harness
-(see the `/grow-work-next-step` workflow). The project owner reviews, approves gates and publishes in
+(see the `grow-work-next-step` skill). The project owner reviews, approves gates and publishes in
 **User Panel**: you never open or drive User Panel yourself (no computer use or browser
 automation); ask the user to do panel-only actions. Always follow the `grow-safety` rule.
 
@@ -69,12 +69,12 @@ Read only what the task needs; lists can be large, so use filters and pagination
   numbers the specification does not give; write them as configurable instead.
 - `grow_update_logo` (`growcodes logo set <file>`): PNG, SVG or WebP, base64, at most 2 MB.
 - Before planning or starting steps, call `grow_review_specification`; when its `level` is `empty`
-  or `thin`, brainstorm with the user first (the `/grow-brainstorm-specification` workflow).
+  or `thin`, brainstorm with the user first (the `grow-brainstorm-specification` skill).
 - `grow_start_step`: starts a project step workflow. Only when the user asks for it; steps that are
   already done or waiting at a human gate are not restarted this way.
 - `grow_stop_run` (`growcodes workflow stop <executionId> --yes`): stops a running workflow run and
   cancels its leases. Only the run the user named, after their yes; find it with `grow_list_runs`
-  (see the `/grow-work-next-step` workflow).
+  (see the `grow-work-next-step` skill).
 
 ## 5. Read tool results correctly
 

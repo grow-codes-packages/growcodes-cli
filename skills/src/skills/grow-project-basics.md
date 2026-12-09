@@ -1,8 +1,7 @@
 ---
 name: grow-project-basics
 description: Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.
-antigravity: rule
-trigger: model_decision
+antigravity: skill
 ---
 
 # Grow Codes project basics

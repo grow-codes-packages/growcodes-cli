@@ -36,7 +36,7 @@ scripts/build.mjs           renders the layouts below (--check fails on drift)
 claude/                     Claude Code plugin: .claude-plugin/{plugin.json,icon.png}, .mcp.json, README.md, skills/<name>/SKILL.md
 .claude-plugin/             marketplace.json (this directory is a Claude Code plugin marketplace)
 codex/                      skills/<name>/SKILL.md, AGENTS.md block, config.toml MCP block
-antigravity/                .agent/rules/*.md, .agent/workflows/*.md, mcp_config.json
+antigravity/                .agents/skills/<name>/SKILL.md, .agents/rules/grow-safety.md, mcp_config.json
 manifest.json               files, sha256 and skill list for `growcodes connect` and User Panel downloads
 ```
 
@@ -81,15 +81,17 @@ cat codex/AGENTS.md >> ~/.codex/AGENTS.md            # replace the old block bet
 Without OAuth, create a personal harness token in User Panel (Account, Connected AI), export it as
 `GROWCODES_TOKEN` and set `bearer_token_env_var = "GROWCODES_TOKEN"` in the `[mcp_servers.grow]` block.
 
-### Antigravity (Desktop and CLI)
+### Antigravity (App and CLI)
 
-- Workspace: copy `antigravity/.agent/` into the project folder (`.agent/rules`, `.agent/workflows`).
-- Global: copy the workflow to `~/.gemini/antigravity/global_workflows/` and the rules' text into
-  `~/.gemini/GEMINI.md`.
-- MCP: merge `antigravity/mcp_config.json` into Antigravity's MCP config (Manage MCP Servers, View raw
-  config). It runs `growcodes mcp`, the CLI's local stdio proxy, which uses the token from
-  `growcodes login`. A remote entry `{"serverUrl": "https://mcp.grow.codes/mcp"}` works too where the
-  client supports OAuth.
+The CLI does all of this for you (`growcodes setup --client antigravity`). By hand:
+
+- Global: copy `antigravity/.agents/skills/*` to `~/.gemini/config/skills/` and
+  `antigravity/.agents/rules/grow-safety.md` to `~/.gemini/config/rules/`.
+- Workspace: copy `antigravity/.agents/` into the project folder.
+- MCP: add `{"mcpServers": {"grow": {"serverUrl": "https://mcp.grow.codes/mcp"}}}` to
+  `~/.gemini/config/mcp_config.json` (Plugins → Installed → MCP Servers → copy the config path), restart
+  Antigravity and click Authenticate next to `grow`. `antigravity/mcp_config.json` instead runs
+  `growcodes mcp`, the CLI's local stdio proxy, which uses the token from `growcodes login`.
 
 Run `/grow-work-next-step` in Antigravity to start the lease loop; `grow-safety` is an always-on rule.
 

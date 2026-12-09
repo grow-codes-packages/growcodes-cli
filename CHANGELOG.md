@@ -4,6 +4,32 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [0.5.0] - 2026-12-09
+
+### Added
+
+- One line installs growcodes and connects your AI app: the installers download a private, checksum
+  verified Node.js 22 when Node.js is missing or too old (no admin rights), and run
+  `growcodes setup --client <app> --yes` when `GROWCODES_SETUP` is `claude`, `codex`, `antigravity`
+  or `auto`. No config file has to be edited by hand.
+- Claude Code: when the `claude` command cannot be run (not installed as a CLI, or a Windows `.cmd`
+  shim), `connect claude` / `setup` writes the Grow server into `~/.claude.json` itself, so Claude
+  Code and the Code tab of Claude Desktop pick it up.
+- `growcodes update` says to run the installer again when growcodes uses its private Node.js.
+
+### Changed
+
+- Antigravity 2: the MCP server goes into `~/.gemini/config/mcp_config.json` (was
+  `~/.gemini/antigravity/mcp_config.json`, which Antigravity no longer reads), the Grow skills into
+  `~/.gemini/config/skills/` and the always-on `grow-safety` rule into `~/.gemini/config/rules/`.
+  `--workspace <dir>` uses `<dir>/.agents/`. The old Grow block in `~/.gemini/GEMINI.md` is removed
+  and leftover old files are pointed out.
+- Skills pack 1.4.3: Antigravity gets skills (`.agents/skills/<name>/SKILL.md`) instead of the
+  deprecated workflows and model-decided rules; the prepare skill no longer asks users to install
+  Node.js first.
+- Windows installer: runs `npm.cmd`, removes the `growcodes.ps1` shim that the default execution
+  policy blocks, and no longer leaks its settings into the PowerShell window.
+
 ## [0.4.2] - 2026-12-08
 
 ### Changed

@@ -3,7 +3,7 @@ name: grow-work-next-step
 description: 'Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 

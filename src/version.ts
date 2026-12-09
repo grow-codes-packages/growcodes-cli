@@ -1,4 +1,4 @@
 /**
  * CLI version. Kept in sync with package.json by `test/version.test.ts`.
  */
-export const VERSION = '0.4.2';
+export const VERSION = '0.5.0';

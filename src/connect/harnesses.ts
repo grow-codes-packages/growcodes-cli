@@ -21,13 +21,11 @@ import {
 import type { HarnessPaths } from '../paths.js';
 import type { Runtime } from '../runtime.js';
 import {
-  frontmatterValue,
-  stripFrontmatter,
+  removeMarkedBlock,
+  upsertMarkedBlock,
   tomlString,
   upsertJsonMcpServer,
-  upsertMarkedBlock,
   upsertTomlTable,
-  wrapMarkedBlock,
 } from './config-files.js';
 import {
   readPackFile,
@@ -286,9 +284,30 @@ export async function connectClaude(
   if (!opts.claudeCode) {
     plan.hint(`Claude Code: ${manual}`);
   } else if (!claudeBin || /\.(cmd|bat|ps1)$/i.test(claudeBin)) {
-    plan.hint(
-      `Claude Code${claudeBin ? '' : ' not found on PATH'}; to add it run: ${manual}`,
-    );
+    // No runnable `claude` (not installed as a CLI, or a Windows .cmd shim):
+    // write the user-scope entry ourselves. Claude Code and the Code tab of
+    // Claude Desktop read ~/.claude.json.
+    const file = paths.claudeCodeConfig;
+    if (
+      opts.force ||
+      (await pathExists(file)) ||
+      (await pathExists(paths.claudeHome))
+    ) {
+      const { text } = upsertJsonMcpServer(
+        await readJsonObject(file),
+        MCP_SERVER_NAME,
+        codeEntry,
+      );
+      await plan.write(
+        file,
+        text,
+        `Claude Code MCP server "${MCP_SERVER_NAME}" (start a new Claude Code session)`,
+      );
+    } else {
+      plan.hint(
+        `Claude Code${claudeBin ? '' : ' not found'}; to add it run: ${manual}`,
+      );
+    }
   } else if (opts.dryRun) {
     plan.ran(`would run: ${manual}`);
   } else {
@@ -420,8 +439,10 @@ export async function connectCodex(
 }
 
 /**
- * Connects Antigravity: mcp_config.json, global workflows, always-on rules in
- * ~/.gemini/GEMINI.md, and optionally the full `.agent/` layout in a project.
+ * Connects Antigravity (App 2.x and the Antigravity CLI): the MCP server in
+ * `~/.gemini/config/mcp_config.json`, Grow skills in `~/.gemini/config/skills/`
+ * and the always-on rules in `~/.gemini/config/rules/`; optionally the same
+ * skills and rules in a project's `.agents/` folder.
  *
  * @param rt - Runtime.
  * @param paths - Harness paths.
@@ -448,65 +469,54 @@ export async function connectAntigravity(
   await plan.write(
     file,
     text,
-    `Antigravity MCP server "${MCP_SERVER_NAME}" (refresh in Manage MCP Servers)`,
+    `Antigravity MCP server "${MCP_SERVER_NAME}" (restart Antigravity, then Authenticate in Plugins → Installed → MCP Servers)`,
   );
+  if (
+    !opts.configPath &&
+    (await jsonHasMcpServer(paths.antigravityLegacyMcpConfig))
+  ) {
+    plan.hint(
+      `Antigravity no longer reads this file; the "${MCP_SERVER_NAME}" entry in it can be removed`,
+      paths.antigravityLegacyMcpConfig,
+    );
+  }
   if (opts.skills && pack) {
-    const files = pack.manifest.harnesses.antigravity.files;
-    const workflows = files.filter((rel) =>
-      rel.startsWith('antigravity/.agent/workflows/'),
-    );
-    const rules = files.filter((rel) =>
-      rel.startsWith('antigravity/.agent/rules/'),
-    );
-    await installIntoExisting(
+    await installAntigravityLayout(
       plan,
       pack,
-      paths.antigravityWorkflowsDir,
-      workflows.map((rel) => ({ rel, inner: path.posix.basename(rel) })),
-      'global workflow',
+      paths.antigravitySkillsDir,
+      paths.antigravityRulesDir,
+      'global',
     );
-    const alwaysOn: string[] = [];
-    for (const rel of rules) {
-      const body = (await readPackFile(pack, rel)).toString('utf8');
-      if (frontmatterValue(body, 'trigger') === 'always_on')
-        alwaysOn.push(stripFrontmatter(body));
+    const legacyRules = await readTextIfExists(
+      paths.antigravityLegacyRulesFile,
+    );
+    if (legacyRules !== null) {
+      const cleaned = removeMarkedBlock(legacyRules);
+      if (cleaned.removed)
+        await plan.write(
+          paths.antigravityLegacyRulesFile,
+          cleaned.text,
+          'removed the old Grow rules block (now the grow-safety rule)',
+        );
     }
-    if (alwaysOn.length) {
-      const block = wrapMarkedBlock(
-        alwaysOn.join('\n\n'),
-        pack.manifest.version,
-      );
-      const merged = upsertMarkedBlock(
-        (await readTextIfExists(paths.antigravityRulesFile)) ?? '',
-        block,
-      );
-      await plan.write(
-        paths.antigravityRulesFile,
-        merged.text,
-        `${merged.replaced ? 'updated' : 'added'} always-on Grow rules`,
+    if (await hasGrowWorkflows(paths.antigravityLegacyWorkflowsDir)) {
+      plan.hint(
+        'Old Grow workflows (grow-*.md) from growcodes 0.4.2 or earlier are no longer used; the Grow skills replace them and these files can be deleted',
+        paths.antigravityLegacyWorkflowsDir,
       );
     }
     if (opts.workspace) {
-      const agentDir = path.join(
+      const agentsDir = path.join(
         path.resolve(rt.cwd, opts.workspace),
-        '.agent',
+        '.agents',
       );
-      for (const sub of ['rules', 'workflows']) {
-        const subFiles = files
-          .filter((rel) => rel.startsWith(`antigravity/.agent/${sub}/`))
-          .map((rel) => ({ rel, inner: path.posix.basename(rel) }));
-        if (subFiles.length)
-          await installIntoExisting(
-            plan,
-            pack,
-            path.join(agentDir, sub),
-            subFiles,
-            `workspace ${sub}`,
-          );
-      }
-    } else {
-      plan.hint(
-        'For all Grow rules in a project, run: growcodes connect antigravity --workspace <project-folder>',
+      await installAntigravityLayout(
+        plan,
+        pack,
+        path.join(agentsDir, 'skills'),
+        path.join(agentsDir, 'rules'),
+        'workspace',
       );
     }
   } else if (opts.skills) {
@@ -519,6 +529,65 @@ export async function connectAntigravity(
     packVersion: pack?.manifest.version ?? null,
     actions: plan.actions,
   };
+}
+
+/**
+ * Installs the pack's Antigravity skills (`.agents/skills/<name>/…`) and
+ * rules (`.agents/rules/<name>.md`) into a skills and a rules directory.
+ *
+ * @param plan - Plan.
+ * @param pack - Skills pack.
+ * @param skillsDir - Destination for skill folders.
+ * @param rulesDir - Destination for rule files.
+ * @param scope - `global` or `workspace`, for the action text.
+ */
+async function installAntigravityLayout(
+  plan: Plan,
+  pack: SkillsPack,
+  skillsDir: string,
+  rulesDir: string,
+  scope: 'global' | 'workspace',
+): Promise<void> {
+  await installSkills(
+    plan,
+    pack,
+    'antigravity',
+    'antigravity/.agents/skills/',
+    skillsDir,
+  );
+  const rules = pack.manifest.harnesses.antigravity.files
+    .filter((rel) => rel.startsWith('antigravity/.agents/rules/'))
+    .map((rel) => ({ rel, inner: path.posix.basename(rel) }));
+  await installIntoExisting(plan, pack, rulesDir, rules, `${scope} rule`);
+}
+
+/**
+ * Whether a JSON MCP config has the Grow server (unreadable = false).
+ *
+ * @param file - JSON file.
+ */
+async function jsonHasMcpServer(file: string): Promise<boolean> {
+  try {
+    const json = await readJsonObject(file);
+    const servers = json?.mcpServers as Record<string, unknown> | undefined;
+    return Boolean(servers && MCP_SERVER_NAME in servers);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a directory holds Grow workflow files (`grow-*.md`).
+ *
+ * @param dir - Directory.
+ */
+async function hasGrowWorkflows(dir: string): Promise<boolean> {
+  try {
+    const names = await fs.readdir(dir);
+    return names.some((name) => /^grow-.*\.md$/.test(name));
+  } catch {
+    return false;
+  }
 }
 
 /**

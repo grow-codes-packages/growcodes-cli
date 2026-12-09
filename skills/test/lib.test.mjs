@@ -201,7 +201,7 @@ describe('renderTemplate', () => {
     );
     assert.equal(
       renderTemplate('{{skill:grow-work-next-step}}', 'antigravity', source),
-      'the `/grow-work-next-step` workflow',
+      'the `grow-work-next-step` skill',
     );
   });
 
@@ -311,22 +311,19 @@ describe('validateSource negative cases', () => {
   it('rejects unknown frontmatter keys and bad Antigravity kinds', () => {
     const source = freshSource();
     skillOf(source, 'grow-safety').frontmatter['allowed-tools'] = 'Bash';
-    skillOf(source, 'grow-stack-ops').trigger = 'glob';
+    skillOf(source, 'grow-safety').trigger = 'glob';
     skillOf(source, 'grow-work-next-step').trigger = 'always_on';
-    skillOf(source, 'grow-system-design').antigravity = 'skill';
+    skillOf(source, 'grow-system-design').antigravity = 'workflow';
     const errors = validateSource(source);
     assertProblem(errors, /unknown frontmatter key "allowed-tools"/);
+    assertProblem(errors, /grow-safety.md: an Antigravity rule needs trigger/);
     assertProblem(
       errors,
-      /grow-stack-ops.md: an Antigravity rule needs trigger/,
+      /grow-work-next-step.md: an Antigravity skill takes no trigger/,
     );
     assertProblem(
       errors,
-      /grow-work-next-step.md: an Antigravity workflow takes no trigger/,
-    );
-    assertProblem(
-      errors,
-      /grow-system-design.md: antigravity must be "rule" or "workflow"/,
+      /grow-system-design.md: antigravity must be "rule" or "skill"/,
     );
   });
 
@@ -375,13 +372,13 @@ describe('diffGenerated', () => {
     );
     rmSync(join(dir, 'codex/AGENTS.md'));
     writeFileSync(
-      join(dir, 'antigravity/.agent/rules/old-rule.md'),
+      join(dir, 'antigravity/.agents/rules/old-rule.md'),
       'left over',
     );
     assert.deepEqual(diffGenerated(rendered, dir), {
       changed: ['claude/skills/grow-safety/SKILL.md'],
       missing: ['codex/AGENTS.md'],
-      stale: ['antigravity/.agent/rules/old-rule.md'],
+      stale: ['antigravity/.agents/rules/old-rule.md'],
     });
   });
 });

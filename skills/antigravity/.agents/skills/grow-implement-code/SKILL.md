@@ -1,16 +1,16 @@
 ---
-trigger: model_decision
+name: grow-implement-code
 description: "How to write and fix code for a Grow Codes project through the Grow workspace tools - read before writing, make exact edits, run the project's own checks and tests with grow_exec, use git safely, and report only what the evidence shows. Use when a claimed node's skillHint is grow-implement-code or the user asks to change a project's code in its sandbox or on a stack service."
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Implement code in a Grow project
 
 Code lives in a **workspace**: the project's harness sandbox (`target: "sandbox"`) or a running stack
 service (`target: "service:<name>"`). You do not need SSH or a local checkout; the workspace tools act
 on the remote files. For a claimed node, the instructions give the task, the `workspace` and the
-checks (see the `/grow-work-next-step` workflow); for a direct user request, ask which service or sandbox
+checks (see the `grow-work-next-step` skill); for a direct user request, ask which service or sandbox
 when it is not obvious.
 
 The same operations exist in the CLI: `growcodes workspace get`, `growcodes workspace put`,

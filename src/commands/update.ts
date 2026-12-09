@@ -1,6 +1,7 @@
 /**
  * `growcodes update`: compares this version with the latest npm release.
  */
+import path from 'node:path';
 import { DEFAULT_NPM_REGISTRY, ENV, NPM_PACKAGE_NAME } from '../constants.js';
 import { CliError, EXIT_CODES } from '../errors.js';
 import { VERSION } from '../version.js';
@@ -32,6 +33,36 @@ export function compareVersions(a: string, b: string): number {
   if (pa.pre === null) return 1;
   if (pb.pre === null) return -1;
   return pa.pre < pb.pre ? -1 : 1;
+}
+
+/** One-line installer commands (they also update an installed growcodes). */
+export const INSTALLER_COMMANDS = {
+  unix: 'curl -fsSL https://downloads.grow.codes/cli/install.sh | sh',
+  windows: 'irm https://downloads.grow.codes/cli/install.ps1 | iex',
+} as const;
+
+/**
+ * True when the CLI runs with the private Node.js that install.sh/install.ps1
+ * put into `<prefix>/node` (no npm on PATH then, so `npm install -g` is not
+ * the way to update: running the installer again is).
+ *
+ * @param execPath - Node binary running the CLI.
+ * @param scriptPath - CLI entry script (bin/growcodes.js).
+ * @param platform - OS.
+ */
+export function usesInstallerNode(
+  execPath: string,
+  scriptPath: string,
+  platform: NodeJS.Platform,
+): boolean {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  // <prefix>/node/bin/node (Unix) or <prefix>\node\node.exe (Windows).
+  const nodeDir =
+    platform === 'win32' ? p.dirname(execPath) : p.dirname(p.dirname(execPath));
+  if (p.basename(nodeDir) !== 'node') return false;
+  const prefix = p.dirname(nodeDir);
+  const rel = p.relative(prefix, scriptPath);
+  return rel !== '' && !rel.startsWith('..') && !p.isAbsolute(rel);
 }
 
 /** Update command. */
@@ -70,20 +101,32 @@ export const updateCommands: CommandDef[] = [
           EXIT_CODES.remote,
         );
       const updateAvailable = compareVersions(latest, VERSION) > 0;
+      const installer =
+        ctx.rt.platform === 'win32'
+          ? INSTALLER_COMMANDS.windows
+          : INSTALLER_COMMANDS.unix;
       const result = {
         current: VERSION,
         latest,
         updateAvailable,
         commands: {
           npm: `npm install -g ${NPM_PACKAGE_NAME}@latest`,
+          installer,
           homebrew: 'brew upgrade growcodes',
           scoop: 'scoop update growcodes',
           winget: 'winget upgrade GrowCodes.growcodes',
         },
       };
+      const upgrade = usesInstallerNode(
+        ctx.rt.execPath,
+        ctx.rt.scriptPath,
+        ctx.rt.platform,
+      )
+        ? `Upgrade: run the installer again: ${installer}`
+        : `Upgrade: ${result.commands.npm}\n(or ${installer} / brew upgrade growcodes / scoop update growcodes / winget upgrade GrowCodes.growcodes)`;
       ctx.out.result(result, () =>
         updateAvailable
-          ? `growcodes ${latest} is available (you have ${VERSION}).\nUpgrade: ${result.commands.npm}\n(or brew upgrade growcodes / scoop update growcodes / winget upgrade GrowCodes.growcodes)`
+          ? `growcodes ${latest} is available (you have ${VERSION}).\n${upgrade}`
           : `growcodes ${VERSION} is up to date.`,
       );
     },

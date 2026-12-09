@@ -15,9 +15,34 @@ This repository holds:
 - the **Grow Codes skills pack** ([`skills/`](skills/)), the skills that teach Claude, Codex and
   Antigravity how to work on a Grow Codes project. `growcodes connect` installs it.
 
-Linux, macOS and Windows. Node.js 22 or newer.
+Linux, macOS and Windows. Node.js 22 or newer (the installers bring their own when it is missing).
 
 ## Install
+
+### Install and connect your AI app in one line
+
+You don't need Node.js: if it is missing (or older than 22), the installer downloads the official
+Node.js 22 just for growcodes, checks its SHA-256 and keeps it in the growcodes folder. Nothing else
+on your computer changes and you don't need admin rights. Set `GROWCODES_SETUP` to `claude`, `codex`,
+`antigravity` or `auto` (every app found on this computer) to connect the app right after
+installing. You don't edit any config file.
+
+```sh
+# macOS / Linux
+curl -fsSL https://downloads.grow.codes/cli/install.sh | GROWCODES_SETUP=claude sh
+```
+
+```powershell
+# Windows PowerShell
+$env:GROWCODES_SETUP='antigravity'; irm https://downloads.grow.codes/cli/install.ps1 | iex
+```
+
+Then restart the app and sign in to Grow when it asks. The **Connect your AI** page in User Panel
+shows the same line with your environment's `GROWCODES_API_URL` and `GROWCODES_MCP_URL` filled in.
+Leave out `GROWCODES_SETUP` to only install, then run `growcodes setup` yourself. To update later,
+run the same line again.
+
+### Installers
 
 Installers that verify the release checksum (`SHA256SUMS`) before installing:
 
@@ -39,8 +64,9 @@ npm install -g @grow-codes/cli
 npx @grow-codes/cli --help
 ```
 
-Installer options (environment variables): `GROWCODES_VERSION` (default: latest),
-`GROWCODES_PREFIX`, `GROWCODES_BIN_DIR` (Linux/macOS), `GROWCODES_DOWNLOAD_BASE`. When
+Installer options (environment variables): `GROWCODES_SETUP` (connect an app after installing),
+`GROWCODES_VERSION` (default: latest), `GROWCODES_PREFIX`, `GROWCODES_BIN_DIR` (Linux/macOS),
+`GROWCODES_DOWNLOAD_BASE`, `GROWCODES_NODE_DIST` (where the private Node.js comes from). When
 `downloads.grow.codes` cannot be reached, the installers take the same files from the
 [GitHub release](https://github.com/grow-codes-packages/growcodes-cli/releases); set
 `GROWCODES_NO_FALLBACK=1` to turn that off. A checksum mismatch always stops the install.
@@ -100,12 +126,18 @@ backup of every file it changes) and installs the skills pack shipped with this 
 file is checked against the pack's `manifest.json` SHA-256 before it is written. `--dry-run` shows
 the changes without writing anything.
 
-| Harness        | MCP config                                  | Skills                                                                                      |
-| -------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Claude Code    | `claude mcp add-json --scope user grow …`   | `~/.claude/skills/grow-*`                                                                   |
-| Claude Desktop | `claude_desktop_config.json` (stdio proxy)  | zip each `~/.claude/skills/grow-*` folder and upload it in Settings → Capabilities → Skills |
-| Codex          | `~/.codex/config.toml` `[mcp_servers.grow]` | `~/.codex/skills/grow-*` and a marked block in `~/.codex/AGENTS.md`                         |
-| Antigravity    | `~/.gemini/antigravity/mcp_config.json`     | global workflows, always-on rules in `~/.gemini/GEMINI.md`; `--workspace <dir>` for rules   |
+| Harness        | MCP config                                                                                            | Skills                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code    | `claude mcp add-json --scope user grow …`, or `~/.claude.json` when `claude` is not on PATH (Windows) | `~/.claude/skills/grow-*`                                                                                                                                    |
+| Claude Desktop | `claude_desktop_config.json` (stdio proxy); in remote mode add the connector in Settings → Connectors | zip each `~/.claude/skills/grow-*` folder and upload it in Settings → Capabilities → Skills                                                                  |
+| Codex          | `~/.codex/config.toml` `[mcp_servers.grow]`                                                           | `~/.codex/skills/grow-*` and a marked block in `~/.codex/AGENTS.md`                                                                                          |
+| Antigravity    | `~/.gemini/config/mcp_config.json`                                                                    | skills in `~/.gemini/config/skills/grow-*`, the always-on `grow-safety` rule in `~/.gemini/config/rules/`; `--workspace <dir>` adds them to `<dir>/.agents/` |
+
+Antigravity: quit and reopen the app, then click **Authenticate** next to `grow` in Plugins →
+Installed → MCP Servers, sign in to Grow and paste the code the browser shows. Versions before
+0.5.0 wrote `~/.gemini/antigravity/mcp_config.json` and global workflows, which Antigravity 2 no
+longer reads; `connect antigravity` points at those leftovers and removes the old Grow block from
+`~/.gemini/GEMINI.md`.
 
 - `--mode proxy` (default): the harness runs `growcodes mcp`, a local stdio proxy that uses your
   CLI login.

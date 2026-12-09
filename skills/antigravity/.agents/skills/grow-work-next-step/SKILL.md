@@ -1,8 +1,9 @@
 ---
+name: grow-work-next-step
 description: 'Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -14,10 +15,10 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
 ## The loop
 
 0. **Prepare (once per session).** Call `grow_prepare_harness` and follow
-   the `/grow-prepare-harness` workflow until it returns `ready` or `ready_without_cli`. Never wait for the
+   the `grow-prepare-harness` skill until it returns `ready` or `ready_without_cli`. Never wait for the
    CLI: without it, use the MCP tools.
 1. **Access.** `grow_whoami` once per session. Stop and tell the user if access is refused
-   (see the `grow-project-basics` rule).
+   (see the `grow-project-basics` skill).
 2. **Status.** `grow_project_status` (`growcodes status`). Note the running runs, the current step
    and the waiting leases.
    - No run and no lease: the step may not be started. Start one with `grow_start_step` only if the
@@ -45,8 +46,8 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
    - `workspace`: `target` (`sandbox` or `service:<name>`), `sandboxId` (the run's own sandbox),
      `rootPath`.
    - `postChecks`: what the server checks after your submission. Plan to pass them.
-   - `skillHint`: load that skill (for example the `grow-system-design` rule,
-     the `grow-database-design` rule or the `grow-implement-code` rule).
+   - `skillHint`: load that skill (for example the `grow-system-design` skill,
+     the `grow-database-design` skill or the `grow-implement-code` skill).
 6. **Heartbeat.** Call `grow_heartbeat_node` (`growcodes workflow heartbeat <leaseId>`) every `heartbeatIntervalSeconds` while you work, and
    before any command that may run longer than half the interval. A lease without heartbeats expires
    (`lease_expired`): stop working on it and do not submit; it is reopened or falls back to Grow's
@@ -60,7 +61,7 @@ the `grow-safety` rule throughout. The `grow_work_next_step` MCP prompt starts t
    - Write: `grow_write_file` (new or fully rewritten files), `grow_update_file` (exact text edits).
    - Run: `grow_exec` (validators, scripts, tests; inspect `exitCode`, not only the call result),
      `grow_git`.
-   - For a stack service, see the `grow-stack-ops` rule.
+   - For a stack service, see the `grow-stack-ops` skill.
 8. **Validate and save.** Before submitting, check the output yourself: every required field of
    `outputSchema`, types, enums, lengths and patterns; run the validator or check script the
    instructions name with `grow_exec` until it passes; walk through each `postChecks` item. Then make
@@ -99,7 +100,7 @@ the owner starts there. One step often starts many AI nodes at once (up to 80): 
    - Without sub-agents: claim only what you can finish soon; work one by one, heartbeating the
      rest with `grow_heartbeat_nodes`.
    - No sub-agents and many jobs: suggest `growcodes listen` or Codex sub-agents
-     (the `/grow-prepare-harness` workflow). Report in one line, then go back to 2.
+     (the `grow-prepare-harness` skill). Report in one line, then go back to 2.
 4. Empty wait: call `grow_wait_for_work` again. One wait at a time per project; never poll faster
    (if it returns early without work, pause a few seconds).
 5. Ask whether to keep listening only after **10 empty waits in a row** with no active run

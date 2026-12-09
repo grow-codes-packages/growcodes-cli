@@ -188,6 +188,25 @@ export function upsertMarkedBlock(
 }
 
 /**
+ * Removes the block between `<!-- <marker>:begin … -->` and
+ * `<!-- <marker>:end -->` (and the blank lines around it).
+ *
+ * @param text - Current Markdown.
+ * @param marker - Marker name (`grow-codes`).
+ */
+export function removeMarkedBlock(
+  text: string,
+  marker = 'grow-codes',
+): { text: string; removed: boolean } {
+  const pattern = new RegExp(
+    `\\n*<!-- ${marker}:begin[^>]*-->[\\s\\S]*?<!-- ${marker}:end -->\\n*`,
+  );
+  if (!pattern.test(text)) return { text, removed: false };
+  const rest = text.replace(pattern, '\n\n').trim();
+  return { text: rest ? `${rest}\n` : '', removed: true };
+}
+
+/**
  * Wraps content in grow-codes markers.
  *
  * @param content - Block body.

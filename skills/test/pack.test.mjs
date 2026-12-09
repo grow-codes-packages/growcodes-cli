@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
   ANTIGRAVITY_MAX_CHARS,
+  ANTIGRAVITY_SKILL_MAX_BYTES,
   MAX_DESCRIPTION_CHARS,
   PACK_ROOT,
   REQUIRED_SKILLS,
@@ -293,54 +294,61 @@ describe('Codex layout', () => {
 
 describe('Antigravity layout', () => {
   const rules = listFiles(
-    join(PACK_ROOT, 'antigravity/.agent/rules'),
+    join(PACK_ROOT, 'antigravity/.agents/rules'),
     PACK_ROOT,
   );
-  const workflows = listFiles(
-    join(PACK_ROOT, 'antigravity/.agent/workflows'),
+  const skills = listFiles(
+    join(PACK_ROOT, 'antigravity/.agents/skills'),
     PACK_ROOT,
   );
 
-  it('renders each skill once as a rule or a workflow', () => {
-    assert.equal(rules.length + workflows.length, REQUIRED_SKILLS.length);
+  it('renders each skill once as a skill or an always-on rule, never a workflow', () => {
+    assert.equal(rules.length + skills.length, REQUIRED_SKILLS.length);
     assert.ok(
-      workflows.includes('antigravity/.agent/workflows/grow-work-next-step.md'),
+      skills.includes(
+        'antigravity/.agents/skills/grow-work-next-step/SKILL.md',
+      ),
     );
-    assert.ok(rules.includes('antigravity/.agent/rules/grow-safety.md'));
+    assert.deepEqual(rules, ['antigravity/.agents/rules/grow-safety.md']);
+    assert.ok(
+      !readPackJson('manifest.json').harnesses.antigravity.files.some((path) =>
+        path.startsWith('antigravity/.agent/'),
+      ),
+    );
   });
 
-  it('rules have a valid trigger, a description when model-decided, and fit the size limit', () => {
+  it('rules are always on and fit the size limit', () => {
     for (const path of rules) {
       const content = readPack(path);
       const { data } = parseFrontmatter(content);
-      assert.ok(['always_on', 'model_decision'].includes(data.trigger), path);
-      if (data.trigger === 'model_decision')
-        assert.ok(data.description?.length >= 40, path);
-      else assert.deepEqual(Object.keys(data), ['trigger'], path);
+      assert.deepEqual(data, { trigger: 'always_on' }, path);
       assert.ok(
         content.length <= ANTIGRAVITY_MAX_CHARS,
         `${path} has ${content.length} characters`,
       );
     }
-    assert.equal(
-      parseFrontmatter(readPack('antigravity/.agent/rules/grow-safety.md')).data
-        .trigger,
-      'always_on',
-    );
   });
 
-  it('workflows have a description and fit the size limit', () => {
-    for (const path of workflows) {
+  it('skills have the folder name, a description and fit the size limit', () => {
+    for (const path of skills) {
       const content = readPack(path);
       const { data } = parseFrontmatter(content);
-      assert.deepEqual(Object.keys(data), ['description'], path);
-      assert.ok(content.length <= ANTIGRAVITY_MAX_CHARS, path);
+      assert.deepEqual(Object.keys(data), ['name', 'description'], path);
+      assert.equal(path, `antigravity/.agents/skills/${data.name}/SKILL.md`);
+      assert.ok(data.description.length >= 40, path);
+      assert.ok(
+        Buffer.byteLength(content) <= ANTIGRAVITY_SKILL_MAX_BYTES,
+        `${path} has ${Buffer.byteLength(content)} bytes`,
+      );
     }
   });
 
-  it('refers to skills as rules and workflows, never as skills', () => {
-    for (const path of [...rules, ...workflows]) {
-      assert.doesNotMatch(readPack(path), /`grow-[a-z-]+` skill/, path);
+  it('names grow-safety a rule and every other skill a skill, never a workflow', () => {
+    for (const path of [...rules, ...skills]) {
+      const text = readPack(path);
+      assert.doesNotMatch(text, /`grow-safety` skill/, path);
+      assert.doesNotMatch(text, /`\/grow-[a-z-]+` workflow/, path);
+      assert.doesNotMatch(text, /`grow-(?!safety)[a-z-]+` rule/, path);
     }
   });
 
@@ -572,14 +580,17 @@ describe('prepare-harness content', () => {
     (skill) => skill.name === 'grow-work-next-step',
   ).body;
 
-  it('exists, renders as an Antigravity workflow and calls grow_prepare_harness', () => {
+  it('exists, renders as an Antigravity skill and calls grow_prepare_harness', () => {
     assert.ok(prepare, 'grow-prepare-harness skill exists');
-    assert.equal(prepare.antigravity, 'workflow');
+    assert.equal(prepare.antigravity, 'skill');
     assert.match(prepare.description, /grow_prepare_harness/);
     assert.match(prepare.body, /`grow_prepare_harness`/);
     assert.ok(
       existsSync(
-        join(PACK_ROOT, 'antigravity/.agent/workflows/grow-prepare-harness.md'),
+        join(
+          PACK_ROOT,
+          'antigravity/.agents/skills/grow-prepare-harness/SKILL.md',
+        ),
       ),
     );
   });
@@ -616,7 +627,6 @@ describe('prepare-harness content', () => {
   it('covers every status and the troubleshooting cases', () => {
     for (const status of [
       'check',
-      'needs_node',
       'needs_cli',
       'needs_update',
       'needs_setup',
@@ -624,6 +634,10 @@ describe('prepare-harness content', () => {
       'ready_without_cli',
     ])
       assert.ok(prepare.body.includes(`\`${status}\``), status);
+    assert.ok(
+      !prepare.body.includes('`needs_node`'),
+      'the installer brings Node.js; there is no needs_node step',
+    );
     for (const topic of [
       /PATH/,
       /Node\.js 22/,
@@ -712,7 +726,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
     for (const path of [
       'claude/skills/grow-safety/SKILL.md',
       'codex/skills/grow-safety/SKILL.md',
-      'antigravity/.agent/rules/grow-safety.md',
+      'antigravity/.agents/rules/grow-safety.md',
       'codex/AGENTS.md',
     ])
       assert.match(flat(readPack(path)), NO_COMPUTER_USE, path);
@@ -726,7 +740,9 @@ describe('harness v1.3: runs, listening, specification review', () => {
         NO_COMPUTER_USE,
       );
     assert.match(
-      flat(readPack('antigravity/.agent/workflows/grow-prepare-harness.md')),
+      flat(
+        readPack('antigravity/.agents/skills/grow-prepare-harness/SKILL.md'),
+      ),
       NO_COMPUTER_USE,
     );
   });
@@ -769,7 +785,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
   it('grow-brainstorm-specification interviews, confirms, writes and reviews again', () => {
     const brainstorm = skill('grow-brainstorm-specification');
     assert.ok(brainstorm, 'skill exists');
-    assert.equal(brainstorm.antigravity, 'workflow');
+    assert.equal(brainstorm.antigravity, 'skill');
     assert.match(brainstorm.description, /grow_review_specification/);
     for (const harness of ['claude', 'codex']) {
       const { data } = parseFrontmatter(
@@ -782,7 +798,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       existsSync(
         join(
           PACK_ROOT,
-          'antigravity/.agent/workflows/grow-brainstorm-specification.md',
+          'antigravity/.agents/skills/grow-brainstorm-specification/SKILL.md',
         ),
       ),
     );
@@ -899,7 +915,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
     for (const path of [
       'claude/skills/grow-prepare-harness/SKILL.md',
       'codex/skills/grow-prepare-harness/SKILL.md',
-      'antigravity/.agent/workflows/grow-prepare-harness.md',
+      'antigravity/.agents/skills/grow-prepare-harness/SKILL.md',
     ])
       assert.match(flat(readPack(path)), /growcodes listen/, path);
     assert.match(flat(readPack('codex/AGENTS.md')), /growcodes listen/);
