@@ -1,8 +1,7 @@
 ---
 name: grow-implement-code
 description: How to write and fix code for a Grow Codes project through the Grow workspace tools - read before writing, make exact edits, run the project's own checks and tests with grow_exec, use git safely, and report only what the evidence shows. Use when a claimed node's skillHint is grow-implement-code or the user asks to change a project's code in its sandbox or on a stack service.
-antigravity: rule
-trigger: model_decision
+antigravity: skill
 ---
 
 # Implement code in a Grow project

@@ -82,10 +82,7 @@ export async function inspectApps(
 
   const claudeDirs = [paths.claudeHome, p.dirname(paths.claudeDesktopConfig)];
   const claudeDir = await firstExisting(claudeDirs);
-  const claudeCodeFile = p.join(
-    rt.env.CLAUDE_CONFIG_DIR || rt.homedir,
-    '.claude.json',
-  );
+  const claudeCodeFile = paths.claudeCodeConfig;
   const claude: AppStatus = {
     client: 'claude',
     detected: claudeDir !== null,
@@ -118,15 +115,18 @@ export async function inspectApps(
     ),
   };
 
-  const antigravityDir = p.dirname(paths.antigravityMcpConfig);
+  // Antigravity 2.x keeps personal customizations in ~/.gemini/config; the
+  // ~/.gemini/antigravity data folder alone also means it is installed.
   const antigravity: AppStatus = {
     client: 'antigravity',
-    detected: await pathExists(antigravityDir),
-    configDir: antigravityDir,
+    detected:
+      (await pathExists(paths.antigravityConfigDir)) ||
+      (await pathExists(p.dirname(paths.antigravityLegacyMcpConfig))),
+    configDir: paths.antigravityConfigDir,
     mcpConfigured: await jsonHasServer(paths.antigravityMcpConfig),
     skillsVersion: packVersionOf(
       await readTextIfExists(
-        p.join(paths.antigravityWorkflowsDir, `${VERSION_SKILL}.md`),
+        p.join(paths.antigravitySkillsDir, VERSION_SKILL, 'SKILL.md'),
       ).catch(() => null),
     ),
   };

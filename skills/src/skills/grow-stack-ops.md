@@ -1,8 +1,7 @@
 ---
 name: grow-stack-ops
 description: Operate a Grow Codes project's stack - check status, start or stop it, list services, read logs, restart a service, and change files or run commands on a stack service without SSH. Includes a diagnose-and-fix loop and the confirmation rules. Use when the user asks about the running stack, a failing service, its logs or configuration.
-antigravity: rule
-trigger: model_decision
+antigravity: skill
 ---
 
 # Grow stack operations

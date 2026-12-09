@@ -17,15 +17,23 @@ export interface PathEnv {
 export interface HarnessPaths {
   claudeDesktopConfig: string;
   claudeHome: string;
+  /** Claude Code user config (`~/.claude.json`, or inside CLAUDE_CONFIG_DIR). */
+  claudeCodeConfig: string;
   claudeSkillsDir: string;
   codexHome: string;
   codexConfig: string;
   codexSkillsDir: string;
   codexAgentsFile: string;
+  /** Antigravity personal customizations: `~/.gemini/config`. */
+  antigravityConfigDir: string;
   antigravityMcpConfig: string;
   antigravitySkillsDir: string;
-  antigravityWorkflowsDir: string;
-  antigravityRulesFile: string;
+  antigravityRulesDir: string;
+  /** `~/.gemini/GEMINI.md`: held the always-on rules up to growcodes 0.4.2. */
+  antigravityLegacyRulesFile: string;
+  /** Pre-2.0 Antigravity locations, no longer read by the Antigravity App. */
+  antigravityLegacyMcpConfig: string;
+  antigravityLegacyWorkflowsDir: string;
 }
 
 /**
@@ -105,18 +113,26 @@ export function harnessPaths(
   const claudeHome = p.env.CLAUDE_CONFIG_DIR || join(p.homedir, '.claude');
   const codexHome = p.env.CODEX_HOME || join(p.homedir, '.codex');
   const gemini = join(p.homedir, '.gemini');
-  const antigravity = join(gemini, 'antigravity');
+  const antigravityConfig = join(gemini, 'config');
+  const antigravityLegacy = join(gemini, 'antigravity');
   return {
     claudeDesktopConfig: claudeDesktopConfigPath(p, msixRoamingDir),
     claudeHome,
+    claudeCodeConfig: join(
+      p.env.CLAUDE_CONFIG_DIR || p.homedir,
+      '.claude.json',
+    ),
     claudeSkillsDir: join(claudeHome, 'skills'),
     codexHome,
     codexConfig: join(codexHome, 'config.toml'),
     codexSkillsDir: join(codexHome, 'skills'),
     codexAgentsFile: join(codexHome, 'AGENTS.md'),
-    antigravityMcpConfig: join(antigravity, 'mcp_config.json'),
-    antigravitySkillsDir: join(antigravity, 'skills'),
-    antigravityWorkflowsDir: join(antigravity, 'global_workflows'),
-    antigravityRulesFile: join(gemini, 'GEMINI.md'),
+    antigravityConfigDir: antigravityConfig,
+    antigravityMcpConfig: join(antigravityConfig, 'mcp_config.json'),
+    antigravitySkillsDir: join(antigravityConfig, 'skills'),
+    antigravityRulesDir: join(antigravityConfig, 'rules'),
+    antigravityLegacyRulesFile: join(gemini, 'GEMINI.md'),
+    antigravityLegacyMcpConfig: join(antigravityLegacy, 'mcp_config.json'),
+    antigravityLegacyWorkflowsDir: join(antigravityLegacy, 'global_workflows'),
   };
 }

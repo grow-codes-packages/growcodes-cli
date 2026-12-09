@@ -333,7 +333,7 @@ describe('update and doctor commands', () => {
       path.join(f.home, '.claude', 'skills', 'grow-work-next-step'),
       '99.0.0',
     );
-    fs.mkdirSync(path.join(f.home, '.gemini', 'antigravity'), {
+    fs.mkdirSync(path.join(f.home, '.gemini', 'config'), {
       recursive: true,
     });
     await main(['doctor', '--json'], f.rt);

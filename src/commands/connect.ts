@@ -201,11 +201,12 @@ export const connectCommands: CommandDef[] = [
   ),
   connectCommand(
     'antigravity',
-    'Connect Antigravity (mcp_config.json, workflows, rules)',
+    'Connect Antigravity (~/.gemini/config: mcp_config.json, skills, rules)',
     {
       workspace: {
         type: 'string',
-        description: 'Also install all rules/workflows into <dir>/.agent',
+        description:
+          'Also install the Grow skills and rules into <dir>/.agents',
       },
     },
     connectAntigravity,

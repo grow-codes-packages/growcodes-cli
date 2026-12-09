@@ -40,12 +40,12 @@ function makePack(overrides: Record<string, string> = {}): string {
     'codex/AGENTS.md':
       '<!-- grow-codes:begin v1.0.0 -->\n## Grow Codes\nUse skills.\n<!-- grow-codes:end -->\n',
     'codex/config.toml': '[mcp_servers.grow]\nurl = "x"\n',
-    'antigravity/.agent/rules/grow-safety.md':
+    'antigravity/.agents/rules/grow-safety.md':
       '---\ntrigger: always_on\n---\n<!-- gen -->\n# Safety rules\nNever publish.',
-    'antigravity/.agent/rules/grow-stack-ops.md':
-      '---\ntrigger: model_decision\n---\n# Stack ops',
-    'antigravity/.agent/workflows/grow-work-next-step.md':
-      '---\ndescription: loop\n---\n# Loop',
+    'antigravity/.agents/skills/grow-stack-ops/SKILL.md':
+      '---\nname: grow-stack-ops\ndescription: stack\n---\n# Stack ops',
+    'antigravity/.agents/skills/grow-work-next-step/SKILL.md':
+      '---\nname: grow-work-next-step\ndescription: loop\n---\n# Loop',
     'antigravity/mcp_config.json': '{}',
   };
   const sha256: Record<string, string> = {};
@@ -234,6 +234,30 @@ describe('connect claude', () => {
     expect(f.runs).toHaveLength(0);
   });
 
+  it('writes ~/.claude.json itself when claude is only a Windows .cmd shim', async () => {
+    const f = makeRuntime({ which: { claude: 'C:\\npm\\claude.cmd' } });
+    const paths = harnessPaths(f.rt);
+    fs.mkdirSync(paths.claudeHome, { recursive: true });
+    fs.writeFileSync(
+      paths.claudeCodeConfig,
+      JSON.stringify({ numStartups: 3, mcpServers: { other: { url: 'x' } } }),
+    );
+    await connectClaude(
+      f.rt,
+      paths,
+      { ...OPTS, mode: 'remote', skills: false },
+      null,
+    );
+    const saved = JSON.parse(fs.readFileSync(paths.claudeCodeConfig, 'utf8'));
+    expect(saved.numStartups).toBe(3);
+    expect(saved.mcpServers.other).toEqual({ url: 'x' });
+    expect(saved.mcpServers.grow).toEqual({
+      type: 'http',
+      url: 'https://mcp.grow.codes/mcp',
+    });
+    expect(f.runs).toHaveLength(0);
+  });
+
   it('remote mode registers the HTTP URL with Claude Code and hints the Desktop connector', async () => {
     const f = makeRuntime({
       which: { claude: '/bin/claude' },
@@ -361,20 +385,24 @@ describe('connect codex', () => {
 });
 
 describe('connect antigravity', () => {
-  it('writes mcp_config.json, global workflows and always-on rules without deleting user files', async () => {
+  it('writes ~/.gemini/config: mcp_config.json, skills and the always-on rule without deleting user files', async () => {
     const f = makeRuntime();
     const paths = harnessPaths(f.rt);
-    fs.mkdirSync(paths.antigravityWorkflowsDir, { recursive: true });
+    fs.mkdirSync(path.join(paths.antigravitySkillsDir, 'mine'), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      path.join(paths.antigravityWorkflowsDir, 'mine.md'),
+      path.join(paths.antigravitySkillsDir, 'mine', 'SKILL.md'),
       'keep',
     );
-    fs.writeFileSync(paths.antigravityRulesFile, 'My global rule\n');
     const report = await connectAntigravity(
       f.rt,
       paths,
       OPTS,
       await locatePack('', makePack()),
+    );
+    expect(paths.antigravityMcpConfig).toMatch(
+      /\.gemini[\\/]config[\\/]mcp_config\.json$/,
     );
     expect(
       JSON.parse(fs.readFileSync(paths.antigravityMcpConfig, 'utf8')).mcpServers
@@ -382,26 +410,68 @@ describe('connect antigravity', () => {
     ).toBe('/usr/bin/node');
     expect(
       fs.readFileSync(
-        path.join(paths.antigravityWorkflowsDir, 'mine.md'),
+        path.join(paths.antigravitySkillsDir, 'mine', 'SKILL.md'),
         'utf8',
       ),
     ).toBe('keep');
+    for (const name of ['grow-stack-ops', 'grow-work-next-step']) {
+      expect(
+        fs.existsSync(path.join(paths.antigravitySkillsDir, name, 'SKILL.md')),
+      ).toBe(true);
+    }
     expect(
-      fs.existsSync(
-        path.join(paths.antigravityWorkflowsDir, 'grow-work-next-step.md'),
+      fs.readFileSync(
+        path.join(paths.antigravityRulesDir, 'grow-safety.md'),
+        'utf8',
       ),
-    ).toBe(true);
-    const gemini = fs.readFileSync(paths.antigravityRulesFile, 'utf8');
-    expect(gemini).toContain('My global rule');
-    expect(gemini).toContain('# Safety rules');
-    expect(gemini).not.toContain('# Stack ops');
-    expect(gemini).not.toContain('trigger:');
-    expect(report.actions.some((a) => a.detail.includes('--workspace'))).toBe(
-      true,
-    );
+    ).toContain('trigger: always_on');
+    expect(fs.existsSync(paths.antigravityLegacyRulesFile)).toBe(false);
+    expect(fs.existsSync(paths.antigravityLegacyMcpConfig)).toBe(false);
+    expect(report.actions.some((a) => a.action === 'hint')).toBe(false);
   });
 
-  it('remote mode uses serverUrl; --workspace installs the full .agent layout', async () => {
+  it('moves off the pre-2.0 layout: removes the old GEMINI.md block and points at leftovers', async () => {
+    const f = makeRuntime();
+    const paths = harnessPaths(f.rt);
+    fs.mkdirSync(paths.antigravityLegacyWorkflowsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(paths.antigravityLegacyWorkflowsDir, 'grow-work-next-step.md'),
+      'old',
+    );
+    fs.writeFileSync(
+      paths.antigravityLegacyMcpConfig,
+      JSON.stringify({ mcpServers: { grow: { command: 'old' } } }),
+    );
+    fs.writeFileSync(
+      paths.antigravityLegacyRulesFile,
+      'My global rule\n\n<!-- grow-codes:begin v1.4.2 -->\n# Safety rules\n<!-- grow-codes:end -->\n',
+    );
+    const report = await connectAntigravity(
+      f.rt,
+      paths,
+      OPTS,
+      await locatePack('', makePack()),
+    );
+    expect(fs.readFileSync(paths.antigravityLegacyRulesFile, 'utf8')).toBe(
+      'My global rule\n',
+    );
+    const hints = report.actions.filter((a) => a.action === 'hint');
+    expect(hints.map((a) => a.target)).toEqual([
+      paths.antigravityLegacyMcpConfig,
+      paths.antigravityLegacyWorkflowsDir,
+    ]);
+    expect(
+      fs.readFileSync(
+        path.join(
+          paths.antigravityLegacyWorkflowsDir,
+          'grow-work-next-step.md',
+        ),
+        'utf8',
+      ),
+    ).toBe('old');
+  });
+
+  it('remote mode uses serverUrl; --workspace installs skills and rules into .agents', async () => {
     const f = makeRuntime();
     await connectAntigravity(
       f.rt,
@@ -416,7 +486,7 @@ describe('connect antigravity', () => {
     ).toEqual({ serverUrl: 'https://mcp.grow.codes/mcp' });
     expect(
       fs.existsSync(
-        path.join(f.home, 'proj', '.agent', 'rules', 'grow-stack-ops.md'),
+        path.join(f.home, 'proj', '.agents', 'rules', 'grow-safety.md'),
       ),
     ).toBe(true);
     expect(
@@ -424,9 +494,10 @@ describe('connect antigravity', () => {
         path.join(
           f.home,
           'proj',
-          '.agent',
-          'workflows',
-          'grow-work-next-step.md',
+          '.agents',
+          'skills',
+          'grow-work-next-step',
+          'SKILL.md',
         ),
       ),
     ).toBe(true);

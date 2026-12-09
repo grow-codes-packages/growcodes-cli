@@ -3,7 +3,7 @@
  *
  * The canonical skill bodies live once in `src/skills/*.md`. This module
  * renders them into the three harness layouts (Claude Code plugin, Codex
- * skills + AGENTS.md snippet, Antigravity rules/workflows) so the layouts
+ * skills + AGENTS.md snippet, Antigravity skills and rules) so the layouts
  * never drift. Zero dependencies: Node built-ins only.
  *
  * @module skills/lib
@@ -47,8 +47,14 @@ const SOURCE_KEYS = new Set(['name', 'description', 'antigravity', 'trigger']);
 /** Antigravity rule triggers this pack uses. */
 const ANTIGRAVITY_TRIGGERS = new Set(['always_on', 'model_decision']);
 
-/** Largest Antigravity rule or workflow file (Antigravity limit is 12,000 characters). */
+/**
+ * Largest Antigravity always-on rule. Antigravity truncates a rule file at 24,000 bytes and all
+ * always-on rules share a 20,000-token budget, so a rule loaded on every turn stays small.
+ */
 export const ANTIGRAVITY_MAX_CHARS = 12000;
+
+/** Largest Antigravity `SKILL.md` (Antigravity truncates a preloaded skill body at 24,000 bytes). */
+export const ANTIGRAVITY_SKILL_MAX_BYTES = 24000;
 
 /** Longest skill description accepted by every harness (Codex limit). */
 export const MAX_DESCRIPTION_CHARS = 500;
@@ -260,10 +266,8 @@ export function listFiles(dir, base, include = () => true) {
  * @returns {string} Reference text.
  */
 function skillReference(harness, skill, name) {
-  if (harness === 'antigravity') {
-    return skill?.antigravity === 'workflow'
-      ? `the \`/${name}\` workflow`
-      : `the \`${name}\` rule`;
+  if (harness === 'antigravity' && skill?.antigravity === 'rule') {
+    return `the \`${name}\` rule`;
   }
   return `the \`${name}\` skill`;
 }
@@ -325,7 +329,20 @@ function renderSkillFile(skill, harness, source) {
 }
 
 /**
- * Renders an Antigravity rule (`.agent/rules`) or workflow (`.agent/workflows`).
+ * Antigravity path (inside `.agents/` or `~/.gemini/config/`) of a skill: `rules/<name>.md`
+ * for an always-on rule, `skills/<name>/SKILL.md` for everything else.
+ * @param {{ name: string, antigravity: string }} skill - Source skill.
+ * @returns {string} Relative path.
+ */
+export function antigravityPath(skill) {
+  return skill.antigravity === 'rule'
+    ? `rules/${skill.name}.md`
+    : `skills/${skill.name}/SKILL.md`;
+}
+
+/**
+ * Renders an Antigravity rule (`.agents/rules/<name>.md`) or skill
+ * (`.agents/skills/<name>/SKILL.md`).
  * @param {ReturnType<typeof loadSource>['skills'][number]} skill - Source skill.
  * @param {ReturnType<typeof loadSource>} source - Loaded sources.
  * @returns {{ path: string, content: string }} Relative output path and content.
@@ -333,21 +350,24 @@ function renderSkillFile(skill, harness, source) {
 function renderAntigravityFile(skill, source) {
   const notice = generatedNotice(`src/skills/${skill.file}`, source.version);
   const body = renderTemplate(skill.body, 'antigravity', source);
-  if (skill.antigravity === 'workflow') {
+  const path = `antigravity/.agents/${antigravityPath(skill)}`;
+  if (skill.antigravity === 'skill') {
     return {
-      path: `antigravity/.agent/workflows/${skill.name}.md`,
+      path,
       content:
-        formatFrontmatter([['description', skill.description]]) + notice + body,
+        formatFrontmatter([
+          ['name', skill.name],
+          ['description', skill.description],
+        ]) +
+        notice +
+        body,
     };
   }
   const entries = [['trigger', skill.trigger]];
   if (skill.trigger === 'model_decision') {
     entries.push(['description', skill.description]);
   }
-  return {
-    path: `antigravity/.agent/rules/${skill.name}.md`,
-    content: formatFrontmatter(entries) + notice + body,
-  };
+  return { path, content: formatFrontmatter(entries) + notice + body };
 }
 
 /**
@@ -490,7 +510,7 @@ export function renderPack(source) {
       `# bearer_token_env_var = "GROWCODES_TOKEN"\n`,
   );
 
-  // Antigravity: rules, workflows and an MCP config that uses the CLI proxy.
+  // Antigravity: skills, always-on rules and an MCP config that uses the CLI proxy.
   for (const skill of skills) {
     const { path, content } = renderAntigravityFile(skill, source);
     files.set(path, content);
@@ -523,13 +543,13 @@ export function renderPack(source) {
         name: skill.name,
         description: skill.description,
         antigravity:
-          skill.antigravity === 'workflow'
-            ? { kind: 'workflow', path: `.agent/workflows/${skill.name}.md` }
-            : {
+          skill.antigravity === 'rule'
+            ? {
                 kind: 'rule',
                 trigger: skill.trigger,
-                path: `.agent/rules/${skill.name}.md`,
-              },
+                path: `.agents/${antigravityPath(skill)}`,
+              }
+            : { kind: 'skill', path: `.agents/${antigravityPath(skill)}` },
       })),
       harnesses: {
         claude: {
@@ -627,9 +647,6 @@ export function validateSource(source, options = {}) {
     ...tools.prompts,
   ]);
   const referenced = new Set();
-  const workflows = skills.filter((skill) => skill.antigravity === 'workflow');
-  if (workflows.length === 0)
-    errors.push('at least one skill must render as an Antigravity workflow');
 
   for (const skill of skills) {
     const where = `src/skills/${skill.file}`;
@@ -667,8 +684,8 @@ export function validateSource(source, options = {}) {
         errors.push(`${where}: description must be one line without < or >`);
       }
     }
-    if (skill.antigravity !== 'rule' && skill.antigravity !== 'workflow') {
-      errors.push(`${where}: antigravity must be "rule" or "workflow"`);
+    if (skill.antigravity !== 'rule' && skill.antigravity !== 'skill') {
+      errors.push(`${where}: antigravity must be "rule" or "skill"`);
     }
     if (
       skill.antigravity === 'rule' &&
@@ -678,8 +695,8 @@ export function validateSource(source, options = {}) {
         `${where}: an Antigravity rule needs trigger always_on or model_decision`,
       );
     }
-    if (skill.antigravity === 'workflow' && skill.trigger !== undefined) {
-      errors.push(`${where}: an Antigravity workflow takes no trigger`);
+    if (skill.antigravity === 'skill' && skill.trigger !== undefined) {
+      errors.push(`${where}: an Antigravity skill takes no trigger`);
     }
     if (!skill.body.trim().startsWith('# '))
       errors.push(`${where}: body must start with a # heading`);

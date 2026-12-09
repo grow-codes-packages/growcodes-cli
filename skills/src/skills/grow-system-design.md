@@ -1,8 +1,7 @@
 ---
 name: grow-system-design
 description: Judgment for Grow Codes System Design work - mapping features to the components that own their data and lifecycle, merging evidence into the smallest coherent set of services, relationships, data stores and infrastructure within the project's architecture rules. Use when a claimed node's skillHint is grow-system-design or the user asks about a project's service boundaries.
-antigravity: rule
-trigger: model_decision
+antigravity: skill
 ---
 
 # Grow System Design

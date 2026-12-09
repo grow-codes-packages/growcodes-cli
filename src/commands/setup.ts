@@ -151,7 +151,8 @@ export function nextSteps(
     claude:
       'Claude (quit and reopen Claude Desktop; start a new Claude Code session)',
     codex: 'Codex (start a new session)',
-    antigravity: 'Antigravity (reload the window and refresh the MCP servers)',
+    antigravity:
+      'Antigravity (quit and reopen it; if it asks, click Authenticate next to grow in Plugins → Installed → MCP Servers)',
   };
   const steps = plan.clients.map(
     (client) => `Restart ${names[client]} so it loads the Grow skills.`,

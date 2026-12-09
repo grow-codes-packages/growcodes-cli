@@ -1,9 +1,9 @@
 ---
-trigger: model_decision
+name: grow-system-design
 description: "Judgment for Grow Codes System Design work - mapping features to the components that own their data and lifecycle, merging evidence into the smallest coherent set of services, relationships, data stores and infrastructure within the project's architecture rules. Use when a claimed node's skillHint is grow-system-design or the user asks about a project's service boundaries."
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-system-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-system-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow System Design
 
@@ -11,7 +11,7 @@ The System Design step turns the project's features into services, frontends, da
 infrastructure and the relationships between them. On the server it is a swarm: **mapper**
 nodes analyse one batch of features each, then a **consolidator** merges all batches into one plan.
 In your harness each mapper batch is its own lease (same `parentLeaseId`) and the consolidator is a
-later lease. Work them with the `/grow-work-next-step` workflow and follow the `grow-safety` rule; the node instructions and `outputSchema`
+later lease. Work them with the `grow-work-next-step` skill and follow the `grow-safety` rule; the node instructions and `outputSchema`
 define the exact output shape. This skill is about making the decisions well.
 
 ## Context to read

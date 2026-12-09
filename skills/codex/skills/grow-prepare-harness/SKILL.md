@@ -3,7 +3,7 @@ name: grow-prepare-harness
 description: "Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 80 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources."
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Prepare this harness for Grow Codes
 
@@ -38,15 +38,14 @@ reconfigured without the user's yes.**
 
 ## 2. Follow the status
 
-| Status              | Meaning                                        | Do                                    |
-| ------------------- | ---------------------------------------------- | ------------------------------------- |
-| `check`             | The server needs the results of step 1         | Run step 1, call the tool again       |
-| `needs_node`        | Node.js is missing or older than 22            | Ask, help install Node.js 22 or newer |
-| `needs_cli`         | The growcodes CLI is not installed             | Ask, install it, check the version    |
-| `needs_update`      | The CLI is older than needed or recommended    | Ask, update it, check the version     |
-| `needs_setup`       | The CLI is not set up for this environment/app | Ask, run `growcodes setup`, restart   |
-| `ready`             | Everything is in place                         | Go on with the user's task            |
-| `ready_without_cli` | The user does not want the CLI                 | Go on with the MCP tools (section 7)  |
+| Status              | Meaning                                        | Do                                   |
+| ------------------- | ---------------------------------------------- | ------------------------------------ |
+| `check`             | The server needs the results of step 1         | Run step 1, call the tool again      |
+| `needs_cli`         | The growcodes CLI is not installed             | Ask, install it, check the version   |
+| `needs_update`      | The CLI is older than needed or recommended    | Ask, update it, check the version    |
+| `needs_setup`       | The CLI is not set up for this environment/app | Ask, run `growcodes setup`, restart  |
+| `ready`             | Everything is in place                         | Go on with the user's task           |
+| `ready_without_cli` | The user does not want the CLI                 | Go on with the MCP tools (section 7) |
 
 Work through `steps` in order. For each step:
 
@@ -72,16 +71,12 @@ user wants to run it themselves, give them the command and wait for the result.
 
 ## 4. Commands
 
-Node.js 22 or newer (step `install_node`): the installer from https://nodejs.org works on every OS.
-Other options: `brew install node` (macOS), `winget install OpenJS.NodeJS.LTS` (Windows), or a
-version manager such as `nvm install 22` (macOS, Linux). Linux distribution packages are often too
-old; check with `node --version` afterwards.
-
-Install the CLI (step `install_cli`):
+Install the CLI (step `install_cli`). The user does not need Node.js: when Node.js 22 or newer is
+missing, the installer downloads a private copy for growcodes (checksum verified, no admin rights).
 
 - macOS and Linux: `curl -fsSL https://downloads.grow.codes/cli/install.sh | sh`
 - Windows (PowerShell): `irm https://downloads.grow.codes/cli/install.ps1 | iex`
-- Any OS with npm: `npm i -g @grow-codes/cli`
+- Any OS with Node.js 22 or newer and npm: `npm i -g @grow-codes/cli`
 
 Update the CLI (step `update_cli`): run the same installer again, or `npm i -g @grow-codes/cli@latest`.
 The installers check the release checksum before they install anything.
@@ -97,8 +92,9 @@ doctor. Add `--json` for a machine-readable result. Without `--yes` and without 
 in, it prints the plan and exits with code 2.
 
 Restart (step `restart`): the app reads new skills only in a new session. Claude Desktop: quit and
-reopen it. Claude Code, Codex: start a new session. Antigravity: reload the window and refresh the
-MCP servers. Tell the user, and continue in the new session.
+reopen it. Claude Code, Codex: start a new session. Antigravity: quit and reopen the app, then
+click Authenticate next to `grow` in Plugins → Installed → MCP Servers if it asks you to sign in.
+Tell the user, and continue in the new session.
 
 Verify (step `verify`): `growcodes --version` and `growcodes doctor`. Report what it says.
 
@@ -146,8 +142,7 @@ work: do not also claim the same project's leases here.
   first) and open a new terminal, or call `~/.local/bin/growcodes` directly. Windows: the installer
   adds `%LOCALAPPDATA%\growcodes` to the user PATH; a new terminal (or a restart of the app) sees it.
   npm: the folder that `npm prefix -g` prints (its `bin` folder on macOS and Linux) must be on PATH.
-- **Node.js too old.** The installers stop with "Node.js 22 or newer is required". Install Node.js 22
-  or newer (section 4), open a new terminal, check `node --version`, then install again.
+- **Node.js too old.** Use the installer for the OS (section 4), not npm: it brings its own Node.js.
 - **Proxy or firewall.** Behind a corporate proxy, set `HTTPS_PROXY` (and `HTTP_PROXY`) before
   installing; `curl` and npm use them. For the CLI itself on a recent Node.js, also set
   `NODE_USE_ENV_PROXY=1`, and `NODE_EXTRA_CA_CERTS=<file>` when the proxy uses its own certificate

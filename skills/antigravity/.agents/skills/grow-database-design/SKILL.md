@@ -1,16 +1,16 @@
 ---
-trigger: model_decision
+name: grow-database-design
 description: "Judgment for Grow Codes database schema design - one schema per owning service, naming, standard columns, PostgreSQL types, foreign keys and cross-service references, indexes, feature coverage and integration tables, built from small files and checked with the node's validator. Use when a claimed node's skillHint is grow-database-design or the user asks about a project's database schema."
 ---
 
-<!-- Grow Codes skills pack v1.4.2. Generated from skills/src/skills/grow-database-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.4.3. Generated from skills/src/skills/grow-database-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow database design
 
 The Design database step proposes the relational schema for the saved System Design and the
 project's features. The schema is a **proposal**: it is published as an artifact, reviewed by the
 owner in User Panel (Review database) and applied by the server (Deploy database). Your harness only
-does the AI nodes. Work them with the `/grow-work-next-step` workflow and follow the `grow-safety` rule; the node instructions, the workspace
+does the AI nodes. Work them with the `grow-work-next-step` skill and follow the `grow-safety` rule; the node instructions, the workspace
 files they name and `outputSchema` define the exact format. Read the current design with
 `grow_get_database_schema` and the services with `grow_get_system_design` when you need them.
 

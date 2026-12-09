@@ -1,7 +1,7 @@
 ---
 name: grow-brainstorm-specification
 description: Build or deepen a Grow Codes project specification with the user. Call grow_review_specification before planning or starting steps; when the level is empty or thin, interview the user one topic at a time with options and examples, summarise and confirm, write the confirmed answers with grow_update_specification and grow_create_feature, then review again. Never invent facts the user did not confirm.
-antigravity: workflow
+antigravity: skill
 ---
 
 # Brainstorm the project specification

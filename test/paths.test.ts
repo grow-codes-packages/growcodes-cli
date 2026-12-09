@@ -63,12 +63,17 @@ describe('harness paths', () => {
     expect(p.claudeSkillsDir).toBe('/Users/u/.claude/skills');
     expect(p.codexConfig).toBe('/Users/u/.codex/config.toml');
     expect(p.antigravityMcpConfig).toBe(
+      '/Users/u/.gemini/config/mcp_config.json',
+    );
+    expect(p.antigravitySkillsDir).toBe('/Users/u/.gemini/config/skills');
+    expect(p.antigravityRulesDir).toBe('/Users/u/.gemini/config/rules');
+    expect(p.antigravityLegacyMcpConfig).toBe(
       '/Users/u/.gemini/antigravity/mcp_config.json',
     );
-    expect(p.antigravityWorkflowsDir).toBe(
+    expect(p.antigravityLegacyWorkflowsDir).toBe(
       '/Users/u/.gemini/antigravity/global_workflows',
     );
-    expect(p.antigravityRulesFile).toBe('/Users/u/.gemini/GEMINI.md');
+    expect(p.antigravityLegacyRulesFile).toBe('/Users/u/.gemini/GEMINI.md');
   });
 
   it('Linux honours XDG, CODEX_HOME and CLAUDE_CONFIG_DIR', () => {
@@ -101,7 +106,10 @@ describe('harness paths', () => {
     expect(p.codexConfig).toBe('C:\\Users\\u\\.codex\\config.toml');
     expect(p.codexSkillsDir).toBe('C:\\Users\\u\\.codex\\skills');
     expect(p.antigravityMcpConfig).toBe(
-      'C:\\Users\\u\\.gemini\\antigravity\\mcp_config.json',
+      'C:\\Users\\u\\.gemini\\config\\mcp_config.json',
+    );
+    expect(p.antigravitySkillsDir).toBe(
+      'C:\\Users\\u\\.gemini\\config\\skills',
     );
   });
 

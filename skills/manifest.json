@@ -1,6 +1,6 @@
 {
   "name": "grow-codes",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "mcpServerName": "grow",
   "mcpUrl": "https://mcp.grow.codes/mcp",
   "apiUrl": "https://api.grow.codes",
@@ -13,69 +13,64 @@
       "name": "grow-prepare-harness",
       "description": "Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 80 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources.",
       "antigravity": {
-        "kind": "workflow",
-        "path": ".agent/workflows/grow-prepare-harness.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-prepare-harness/SKILL.md"
       }
     },
     {
       "name": "grow-project-basics",
       "description": "Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.",
       "antigravity": {
-        "kind": "rule",
-        "trigger": "model_decision",
-        "path": ".agent/rules/grow-project-basics.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-project-basics/SKILL.md"
       }
     },
     {
       "name": "grow-brainstorm-specification",
       "description": "Build or deepen a Grow Codes project specification with the user. Call grow_review_specification before planning or starting steps; when the level is empty or thin, interview the user one topic at a time with options and examples, summarise and confirm, write the confirmed answers with grow_update_specification and grow_create_feature, then review again. Never invent facts the user did not confirm.",
       "antigravity": {
-        "kind": "workflow",
-        "path": ".agent/workflows/grow-brainstorm-specification.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-brainstorm-specification/SKILL.md"
       }
     },
     {
       "name": "grow-work-next-step",
       "description": "Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.",
       "antigravity": {
-        "kind": "workflow",
-        "path": ".agent/workflows/grow-work-next-step.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-work-next-step/SKILL.md"
       }
     },
     {
       "name": "grow-system-design",
       "description": "Judgment for Grow Codes System Design work - mapping features to the components that own their data and lifecycle, merging evidence into the smallest coherent set of services, relationships, data stores and infrastructure within the project's architecture rules. Use when a claimed node's skillHint is grow-system-design or the user asks about a project's service boundaries.",
       "antigravity": {
-        "kind": "rule",
-        "trigger": "model_decision",
-        "path": ".agent/rules/grow-system-design.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-system-design/SKILL.md"
       }
     },
     {
       "name": "grow-database-design",
       "description": "Judgment for Grow Codes database schema design - one schema per owning service, naming, standard columns, PostgreSQL types, foreign keys and cross-service references, indexes, feature coverage and integration tables, built from small files and checked with the node's validator. Use when a claimed node's skillHint is grow-database-design or the user asks about a project's database schema.",
       "antigravity": {
-        "kind": "rule",
-        "trigger": "model_decision",
-        "path": ".agent/rules/grow-database-design.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-database-design/SKILL.md"
       }
     },
     {
       "name": "grow-implement-code",
       "description": "How to write and fix code for a Grow Codes project through the Grow workspace tools - read before writing, make exact edits, run the project's own checks and tests with grow_exec, use git safely, and report only what the evidence shows. Use when a claimed node's skillHint is grow-implement-code or the user asks to change a project's code in its sandbox or on a stack service.",
       "antigravity": {
-        "kind": "rule",
-        "trigger": "model_decision",
-        "path": ".agent/rules/grow-implement-code.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-implement-code/SKILL.md"
       }
     },
     {
       "name": "grow-stack-ops",
       "description": "Operate a Grow Codes project's stack - check status, start or stop it, list services, read logs, restart a service, and change files or run commands on a stack service without SSH. Includes a diagnose-and-fix loop and the confirmation rules. Use when the user asks about the running stack, a failing service, its logs or configuration.",
       "antigravity": {
-        "kind": "rule",
-        "trigger": "model_decision",
-        "path": ".agent/rules/grow-stack-ops.md"
+        "kind": "skill",
+        "path": ".agents/skills/grow-stack-ops/SKILL.md"
       }
     },
     {
@@ -84,7 +79,7 @@
       "antigravity": {
         "kind": "rule",
         "trigger": "always_on",
-        "path": ".agent/rules/grow-safety.md"
+        "path": ".agents/rules/grow-safety.md"
       }
     }
   ],
@@ -127,54 +122,54 @@
     "antigravity": {
       "root": "antigravity",
       "files": [
-        "antigravity/.agent/rules/grow-database-design.md",
-        "antigravity/.agent/rules/grow-implement-code.md",
-        "antigravity/.agent/rules/grow-project-basics.md",
-        "antigravity/.agent/rules/grow-safety.md",
-        "antigravity/.agent/rules/grow-stack-ops.md",
-        "antigravity/.agent/rules/grow-system-design.md",
-        "antigravity/.agent/workflows/grow-brainstorm-specification.md",
-        "antigravity/.agent/workflows/grow-prepare-harness.md",
-        "antigravity/.agent/workflows/grow-work-next-step.md",
+        "antigravity/.agents/rules/grow-safety.md",
+        "antigravity/.agents/skills/grow-brainstorm-specification/SKILL.md",
+        "antigravity/.agents/skills/grow-database-design/SKILL.md",
+        "antigravity/.agents/skills/grow-implement-code/SKILL.md",
+        "antigravity/.agents/skills/grow-prepare-harness/SKILL.md",
+        "antigravity/.agents/skills/grow-project-basics/SKILL.md",
+        "antigravity/.agents/skills/grow-stack-ops/SKILL.md",
+        "antigravity/.agents/skills/grow-system-design/SKILL.md",
+        "antigravity/.agents/skills/grow-work-next-step/SKILL.md",
         "antigravity/mcp_config.json"
       ]
     }
   },
   "sha256": {
-    ".claude-plugin/marketplace.json": "2005a49f8bf4877cb25cd6038fe91ef5c09a50552b9d712f5a6c0c536d1ae5dc",
-    "antigravity/.agent/rules/grow-database-design.md": "257627edfe5557172ff637c936a3a6d2f59259715db245e4d3a4c568573c7da6",
-    "antigravity/.agent/rules/grow-implement-code.md": "7078e3bb9ae54eb0242e182aa394e8e6b027588fe79d2c46ee36e5297fa10f69",
-    "antigravity/.agent/rules/grow-project-basics.md": "4c51397d431f3e3662991ee8b3a5184764ba4654e65a0263e14ce6aaf15efb9a",
-    "antigravity/.agent/rules/grow-safety.md": "20f747ced215533d1a950a73e058b60210b1a8a716cba2d1a2497f099f8130de",
-    "antigravity/.agent/rules/grow-stack-ops.md": "267e0eeccc825eeb274f4372a3131d69856bbe246d36a83d3823e55945dcd7a7",
-    "antigravity/.agent/rules/grow-system-design.md": "e7c23edec5dcc13c1a75a633682cba997120dde2a70a3253f714a02474f71018",
-    "antigravity/.agent/workflows/grow-brainstorm-specification.md": "be8949e047caa250079f0bbcffeb036202fdef3f42ec9b4adcd6532e1cb7c812",
-    "antigravity/.agent/workflows/grow-prepare-harness.md": "010b1ed1fc72bb64f3d1969d8f2e142d1dc4d38b05ebdb0754e64f5b4d35b8f3",
-    "antigravity/.agent/workflows/grow-work-next-step.md": "6133035ab8368461d8213146d7c0dec8f8fc964c2663ab724f11706f4dc604ce",
+    ".claude-plugin/marketplace.json": "458b465d8ef10a89ec2b8e3688b7fa5935f9107608aa74db7d7f4b727a0ae53d",
+    "antigravity/.agents/rules/grow-safety.md": "666db2a7204cb8ddfbc72e28bef0bfb7cfbc09b95964f66a50add30f48c94f09",
+    "antigravity/.agents/skills/grow-brainstorm-specification/SKILL.md": "be3c4b332b7964da5015d12e271d9c4c841fecf6401bf3c684ab62df493fe3c6",
+    "antigravity/.agents/skills/grow-database-design/SKILL.md": "2d48860257d8a3129dc9a4bf6c29b8afb5cd0a3ab6428405c95cf2171c70f970",
+    "antigravity/.agents/skills/grow-implement-code/SKILL.md": "5a5b8a1e6b6d9ac26d9670687c6add6776c115fa559461c5ca42f6536121b8b7",
+    "antigravity/.agents/skills/grow-prepare-harness/SKILL.md": "bfe3dd25072258724d31de8593860a2e34aae16ccc189d5238a251b45033fbec",
+    "antigravity/.agents/skills/grow-project-basics/SKILL.md": "5a2c9505a94a997758b10f78ff0b45eed200b7d769641635a1689a881279c710",
+    "antigravity/.agents/skills/grow-stack-ops/SKILL.md": "c14b5671fd5fd530068bc3fb4f151c639e1921263308ab43d104b1bbd350b391",
+    "antigravity/.agents/skills/grow-system-design/SKILL.md": "3316007110b94444df22940d65b0874bf430a071cc976cc0d4e19c7640b21078",
+    "antigravity/.agents/skills/grow-work-next-step/SKILL.md": "6f2411d564d4b15f660c6e1a65db770332bff52095c0e4b6dee07b18726ee4e1",
     "antigravity/mcp_config.json": "51203707b8d72200206a15c1bb4bb99701ce862a23d005db16abdc93edd0e339",
     "claude/.claude-plugin/icon.png": "e20b0e51a3583e80c7624f0a2eede0a352780c8d34a8dbea603e0ab0c5b128fb",
-    "claude/.claude-plugin/plugin.json": "53de77b534c9682bd3df0f18ec425a125676ae14db861d274672527033ebe68c",
+    "claude/.claude-plugin/plugin.json": "2688a16d3045905fc6dd34e83b863a97ff83f627001f545792d9759993eb87d8",
     "claude/.mcp.json": "2eadb30b1df232ad6d1a17f3abe9816033e7ed63c7aefd34bdef27bf3f4112fe",
-    "claude/README.md": "0620f2907249d9d2755f08bc4c48ba448a3b1733d9f4bf2acb4d203d802866f8",
-    "claude/skills/grow-brainstorm-specification/SKILL.md": "4e11bfa72e4c9fbc176bfcba1351a32179249fffc9cbf10b3c4055ba4079edfc",
-    "claude/skills/grow-database-design/SKILL.md": "0b6c749875add6c4929f4b7b0afbad57fee0a8837509887fb0acf4e2bd8d88d4",
-    "claude/skills/grow-implement-code/SKILL.md": "f23d5732185d4d65ed1fdc85e3b1f5ab44cfb3a8aa08c666131d6a9fcc7bb2d5",
-    "claude/skills/grow-prepare-harness/SKILL.md": "f2ed0110c3f7408a50718e6b530459a581f36e0cc989bca533234ac2e3ef6276",
-    "claude/skills/grow-project-basics/SKILL.md": "ad7baa096f784f5db5664d775c98e2005a186032c5ec5482973bd8ce6eac43e5",
-    "claude/skills/grow-safety/SKILL.md": "595261bf536ad05f8476c2a31b53e05410131922983e5b7cb22267e3a060dc86",
-    "claude/skills/grow-stack-ops/SKILL.md": "bc12d70805954bc8badb633671c4844cc1ab63e69b8c69f9453c2b9130ce41fd",
-    "claude/skills/grow-system-design/SKILL.md": "1c9268dfce4b6abc1205c38e8ef81151b96dd39e64c0139cb62ea1fb69e8a3db",
-    "claude/skills/grow-work-next-step/SKILL.md": "8011b784ee47ed1e41b388bd06a602dac671cc19f3cb6bbc6fbd05df248a72c6",
-    "codex/AGENTS.md": "3e9fe899cc898fd1d3068287005a615200367cdedcd8f4f26189ce4bcfee4e65",
-    "codex/config.toml": "a8f586d600908138c5224d82ba8aea82ed7b5a60ce3aa6b2156226a618f4a633",
-    "codex/skills/grow-brainstorm-specification/SKILL.md": "4e11bfa72e4c9fbc176bfcba1351a32179249fffc9cbf10b3c4055ba4079edfc",
-    "codex/skills/grow-database-design/SKILL.md": "0b6c749875add6c4929f4b7b0afbad57fee0a8837509887fb0acf4e2bd8d88d4",
-    "codex/skills/grow-implement-code/SKILL.md": "f23d5732185d4d65ed1fdc85e3b1f5ab44cfb3a8aa08c666131d6a9fcc7bb2d5",
-    "codex/skills/grow-prepare-harness/SKILL.md": "f2ed0110c3f7408a50718e6b530459a581f36e0cc989bca533234ac2e3ef6276",
-    "codex/skills/grow-project-basics/SKILL.md": "ad7baa096f784f5db5664d775c98e2005a186032c5ec5482973bd8ce6eac43e5",
-    "codex/skills/grow-safety/SKILL.md": "595261bf536ad05f8476c2a31b53e05410131922983e5b7cb22267e3a060dc86",
-    "codex/skills/grow-stack-ops/SKILL.md": "bc12d70805954bc8badb633671c4844cc1ab63e69b8c69f9453c2b9130ce41fd",
-    "codex/skills/grow-system-design/SKILL.md": "1c9268dfce4b6abc1205c38e8ef81151b96dd39e64c0139cb62ea1fb69e8a3db",
-    "codex/skills/grow-work-next-step/SKILL.md": "8011b784ee47ed1e41b388bd06a602dac671cc19f3cb6bbc6fbd05df248a72c6"
+    "claude/README.md": "75d5fd22e304bdea3c37accb6fa589a99882b3edbae29d56e3e77e48de40e0b7",
+    "claude/skills/grow-brainstorm-specification/SKILL.md": "16933a0bd08fc2677d6899d656b3a262a6cff6952f080c042a9bc8ba5226719b",
+    "claude/skills/grow-database-design/SKILL.md": "724c61221de59fa7fb6cdaf96281463bbae3538e7de5c34b641e275da37ebfdc",
+    "claude/skills/grow-implement-code/SKILL.md": "6e1618eed0e3ced89d665df68bca09161ba1b9a57ab8b3ed99c2a79fc5cefb0b",
+    "claude/skills/grow-prepare-harness/SKILL.md": "3b3d5075b8d28d31392c257663bbd23e8d8162e28b1c9b605953dd10ecadf6bd",
+    "claude/skills/grow-project-basics/SKILL.md": "def8a53e98258323e5403136ba2fb3dad0fda803e680218cd08acfd0329f5c55",
+    "claude/skills/grow-safety/SKILL.md": "df839106ccfb8a2915632f1977eb1e07f1e28f778acbe3cb6d5484313f2de5bb",
+    "claude/skills/grow-stack-ops/SKILL.md": "dc6f0a6db589ed19d6418a879c207e6d8dc1d93f2fff77b471fd80d32a417c3e",
+    "claude/skills/grow-system-design/SKILL.md": "9d0a2988c3e5c12ee133aff669de1be6eaa44d2d0ccc286b0d5f92684667b4c3",
+    "claude/skills/grow-work-next-step/SKILL.md": "d8879abb30af0c29683617f9657c684981cf4767b2a180aa7854abb41f9482d7",
+    "codex/AGENTS.md": "4eb4dcd454e0129e470b8d313f40cfdafaf36150516755115dbe8f22f9ba9993",
+    "codex/config.toml": "ea61e123155eaa531f8103db28fe875a03097b5c0418784d8042821991b2d949",
+    "codex/skills/grow-brainstorm-specification/SKILL.md": "16933a0bd08fc2677d6899d656b3a262a6cff6952f080c042a9bc8ba5226719b",
+    "codex/skills/grow-database-design/SKILL.md": "724c61221de59fa7fb6cdaf96281463bbae3538e7de5c34b641e275da37ebfdc",
+    "codex/skills/grow-implement-code/SKILL.md": "6e1618eed0e3ced89d665df68bca09161ba1b9a57ab8b3ed99c2a79fc5cefb0b",
+    "codex/skills/grow-prepare-harness/SKILL.md": "3b3d5075b8d28d31392c257663bbd23e8d8162e28b1c9b605953dd10ecadf6bd",
+    "codex/skills/grow-project-basics/SKILL.md": "def8a53e98258323e5403136ba2fb3dad0fda803e680218cd08acfd0329f5c55",
+    "codex/skills/grow-safety/SKILL.md": "df839106ccfb8a2915632f1977eb1e07f1e28f778acbe3cb6d5484313f2de5bb",
+    "codex/skills/grow-stack-ops/SKILL.md": "dc6f0a6db589ed19d6418a879c207e6d8dc1d93f2fff77b471fd80d32a417c3e",
+    "codex/skills/grow-system-design/SKILL.md": "9d0a2988c3e5c12ee133aff669de1be6eaa44d2d0ccc286b0d5f92684667b4c3",
+    "codex/skills/grow-work-next-step/SKILL.md": "d8879abb30af0c29683617f9657c684981cf4767b2a180aa7854abb41f9482d7"
   }
 }

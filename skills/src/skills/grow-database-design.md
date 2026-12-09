@@ -1,8 +1,7 @@
 ---
 name: grow-database-design
 description: Judgment for Grow Codes database schema design - one schema per owning service, naming, standard columns, PostgreSQL types, foreign keys and cross-service references, indexes, feature coverage and integration tables, built from small files and checked with the node's validator. Use when a claimed node's skillHint is grow-database-design or the user asks about a project's database schema.
-antigravity: rule
-trigger: model_decision
+antigravity: skill
 ---
 
 # Grow database design
