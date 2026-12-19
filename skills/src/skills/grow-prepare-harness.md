@@ -127,6 +127,10 @@ max_concurrent_threads_per_session = 16
 - `--agent codex` (`codex exec`), `--agent claude` (`claude -p`), or `--agent custom --exec "<cmd>"`
   for any other agent (the prompt arrives on stdin, with `GROW_LEASE_ID` and `GROW_PROJECT_ID`).
   Without `--agent` it uses whichever of Codex and Claude Code is installed.
+- The effort the project owner set in Grow (`requestedEffort` of a job) is passed to Codex and Claude
+  Code for that job, lowered when the model or the installed version lacks that level. An effort in
+  `--agent-args` wins; a custom agent gets it in `GROW_REQUESTED_EFFORT`. The `Started` line shows
+  what was passed.
 - `--dry-run` claims nothing; `--once` exits after one batch; `--json` prints JSON lines.
 - Ctrl+C stops claiming and lets running jobs finish; Ctrl+C again stops them and releases their
   leases.

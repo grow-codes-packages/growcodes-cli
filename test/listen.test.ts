@@ -9,6 +9,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parseSubtasks } from '../src/commands/workflow.js';
 import {
   buildAgentPlan,
   extractFinalMessage,
@@ -43,6 +44,7 @@ import {
   makeRuntime,
   route,
   tempDir,
+  type FakeOptions,
   type Route,
 } from './helpers.js';
 
@@ -135,6 +137,8 @@ function fakeSpawner(stderr = ''): AgentSpawner & {
 /** Fake Platform API for the scheduler. */
 function fakeApi(state: {
   claimable: HarnessNodeLease[];
+  /** `requestedEffort` by lease id; `'fail'` makes the instructions request fail. */
+  efforts?: Record<string, unknown>;
   accepted?: Set<string>;
   lost?: Map<string, string>;
   /** Simulates a server that ignores `max` and hands out every eligible lease. */
@@ -169,8 +173,15 @@ function fakeApi(state: {
           remaining: state.claimable.length,
         } as T;
       }
-      if (p.endsWith('/instructions'))
-        return { leaseId: 'x', userPrompt: 'Do it' } as T;
+      if (p.endsWith('/instructions')) {
+        const effort = state.efforts?.[p.split('/').at(-2) ?? ''];
+        if (effort === 'fail') throw new Error('instructions not available');
+        return {
+          leaseId: 'x',
+          userPrompt: 'Do it',
+          ...(effort === undefined ? {} : { requestedEffort: effort }),
+        } as T;
+      }
       if (p.endsWith('/heartbeat-batch')) {
         const ids = (options.body as { leaseIds: string[] }).leaseIds;
         const lost = ids
@@ -881,6 +892,54 @@ describe('Listener', () => {
     expect(spawner.maxRunning).toBeLessThanOrEqual(4);
   });
 
+  it('starts each lease with its own requested effort, also when the instructions fail', async () => {
+    const claimable = ['E1', 'E2', 'E3', 'E4', 'E5'].map((id, i) =>
+      lease(id, i),
+    );
+    const { api } = fakeApi({
+      claimable: claimable.slice(),
+      accepted: new Set(claimable.map((l) => l.leaseId)),
+      efforts: { E1: 'low', E2: 'max', E3: 'high & calc', E4: 'fail' },
+    });
+    const spawner = fakeSpawner();
+    const { listener, events } = makeListener({
+      api,
+      spawner,
+      events: snapshotSource(claimable),
+      agent: 'claude',
+      exec: undefined,
+      concurrency: 8,
+      once: true,
+      effortLevels: ['low', 'medium', 'high'],
+      childEnv: { CLAUDE_CODE_EFFORT_LEVEL: 'medium' },
+    });
+    const run = listener.run();
+    await until(() => spawner.procs.length === 5);
+    const effortOf = (id: string) => {
+      const { args, env } = procOf(spawner.procs, id).plan;
+      const at = args.indexOf('--effort');
+      return [at < 0 ? null : args[at + 1], env.CLAUDE_CODE_EFFORT_LEVEL];
+    };
+    expect(effortOf('E1')).toEqual(['low', undefined]);
+    expect(effortOf('E2')).toEqual(['high', undefined]);
+    for (const id of ['E3', 'E4', 'E5'])
+      expect(effortOf(id)).toEqual([null, 'medium']);
+    const started = Object.fromEntries(
+      events
+        .filter((e) => e.name === 'started')
+        .map((e) => [e.data.leaseId, [e.data.effort, e.data.requestedEffort]]),
+    );
+    expect(started).toEqual({
+      E1: ['low', 'low'],
+      E2: ['high', 'max'],
+      E3: [null, null],
+      E4: [null, null],
+      E5: [null, null],
+    });
+    for (const proc of spawner.procs) proc.exit(0);
+    expect((await run).accepted).toBe(5);
+  });
+
   it('rejects a concurrency outside 1-80', () => {
     const { api } = fakeApi({ claimable: [] });
     expect(() =>
@@ -897,12 +956,18 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     extra: {
       which?: Record<string, string | null>;
       spawner?: AgentSpawner;
+      run?: FakeOptions['run'];
+      platform?: NodeJS.Platform;
+      env?: Record<string, string>;
     } = {},
   ) {
     const f = makeRuntime({
       routes,
       which: extra.which,
+      run: extra.run,
+      platform: extra.platform,
       env: {
+        ...extra.env,
         GROWCODES_API_URL: API,
         GROWCODES_TOKEN_STORE: 'file',
         GROWCODES_TOKEN: PERSONAL,
@@ -1055,6 +1120,201 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     expect(spawner.procs[0].plan.env.GROWCODES_API_URL).toBe(API);
   });
 
+  /** Platform with two claimable leases and an effort per lease. */
+  function effortPlatform(efforts: Record<string, unknown>) {
+    const accepted = new Set<string>();
+    const leases = [lease('Q1'), lease('Q2', 1)];
+    const nodes = `${BASE}/projects/${P}/harness/nodes`;
+    const routes: Route[] = [
+      route(
+        'GET',
+        `${BASE}/harness/events`,
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    `event: ready\ndata: {"connectionId":"c","projectIds":["${P}"],"serverTime":"t"}\n\n` +
+                      `event: snapshot\ndata: ${JSON.stringify({ leases })}\n\n`,
+                  ),
+                );
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } },
+          ),
+      ),
+      route('POST', `${nodes}/claim-batch`, () =>
+        json({
+          claimed: leases.map((l) => ({
+            lease: { ...l, status: 'claimed' },
+            heartbeatIntervalSeconds: 60,
+          })),
+          remaining: 0,
+        }),
+      ),
+      route('GET', /\/harness\/nodes\/Q\d\/instructions$/, (req) => {
+        const id = req.url.pathname.split('/').at(-2) ?? '';
+        return json({
+          leaseId: id,
+          userPrompt: 'Do it',
+          requestedEffort: efforts[id],
+        });
+      }),
+      route('POST', `${nodes}/heartbeat-batch`, () =>
+        json({
+          ok: [],
+          lost: [...accepted].map((leaseId) => ({
+            leaseId,
+            status: 'accepted',
+          })),
+        }),
+      ),
+      route(
+        'POST',
+        `${BASE}/harness/sessions/heartbeat`,
+        () => new Response(null, { status: 204 }),
+      ),
+    ];
+    return { routes, accepted };
+  }
+
+  /** Runs `listen --once` over {@link effortPlatform} until both jobs are done. */
+  async function listenWithEfforts(
+    argv: string[],
+    efforts: Record<string, unknown>,
+    extra: Parameters<typeof cli>[2],
+  ) {
+    const { routes, accepted } = effortPlatform(efforts);
+    const spawner = fakeSpawner();
+    const done = cli(['listen', '-p', P, '--once', ...argv], routes, {
+      ...extra,
+      spawner,
+    });
+    await until(() => spawner.procs.length === 2);
+    for (const proc of spawner.procs) {
+      accepted.add(proc.plan.env.GROW_LEASE_ID);
+      proc.exit(0);
+    }
+    const result = await done;
+    expect(result.code).toBe(0);
+    return {
+      ...result,
+      argsOf: (id: string) => procOf(spawner.procs, id).plan.args,
+    };
+  }
+
+  it('passes the effort of the instructions to codex, lowered to what its model supports', async () => {
+    const levels = ['low', 'medium', 'high', 'xhigh'];
+    const { argsOf, err, f } = await listenWithEfforts(
+      ['--agent', 'codex', '--model', 'small'],
+      { Q1: 'medium', Q2: 'max' },
+      {
+        which: { codex: '/usr/bin/codex' },
+        run: () => ({
+          status: 0,
+          stdout: JSON.stringify({
+            models: [
+              {
+                slug: 'small',
+                supported_reasoning_levels: levels.map((effort) => ({
+                  effort,
+                })),
+              },
+            ],
+          }),
+          stderr: '',
+        }),
+      },
+    );
+    expect(argsOf('Q1')).toContain("model_reasoning_effort='medium'");
+    expect(argsOf('Q2')).toContain("model_reasoning_effort='xhigh'");
+    expect(err).toMatch(/Started codex for Q1 \(pid \d+, effort medium\)/);
+    expect(err).toMatch(
+      /Started codex for Q2 \(pid \d+, effort xhigh; max requested\)/,
+    );
+    // Asked once, not per job.
+    expect(f.runs.map((r) => [r.command, ...r.args])).toEqual([
+      ['/usr/bin/codex', 'debug', 'models'],
+    ]);
+  });
+
+  it('asks claude --help once; an old version gets no flag and one warning', async () => {
+    const efforts = { Q1: 'high', Q2: 'low' };
+    const which = { claude: '/usr/bin/claude' };
+    const current = await listenWithEfforts(['--agent', 'claude'], efforts, {
+      which,
+      run: () => ({
+        status: 0,
+        stdout: '  --effort <level>  Effort (low, medium, high)\n',
+        stderr: '',
+      }),
+    });
+    expect(current.argsOf('Q1')).toContain('--effort');
+    expect(current.argsOf('Q2')).toContain('--effort');
+    expect(current.err).not.toContain('Warning');
+    expect(current.f.runs).toHaveLength(1);
+
+    const old = await listenWithEfforts(['--agent', 'claude'], efforts, {
+      which,
+      run: () => ({ status: 0, stdout: '  --model <m>\n', stderr: '' }),
+    });
+    expect(old.argsOf('Q1')).not.toContain('--effort');
+    expect(old.err.match(/Warning: .*no --effort/g)).toHaveLength(1);
+    expect(old.err).toContain('effort high requested but not passed');
+
+    const broken = await listenWithEfforts(
+      ['--agent', 'claude', '--json'],
+      efforts,
+      { which, run: () => ({ status: 1, stdout: '', stderr: 'x' }) },
+    );
+    expect(broken.argsOf('Q1')).not.toContain('--effort');
+    expect(broken.out.match(/"event":"warning"/g)).toHaveLength(1);
+  });
+
+  it('runs a Windows .cmd shim through cmd.exe for the check, and skips unsafe paths', async () => {
+    const run = () => ({
+      status: 0,
+      stdout: '  --effort <level>  (low, medium, high)\n',
+      stderr: '',
+    });
+    const shim = 'C:\\npm\\claude.cmd';
+    const ok = await listenWithEfforts(
+      ['--agent', 'claude'],
+      { Q1: 'high' },
+      { platform: 'win32', which: { claude: shim }, run },
+    );
+    expect(ok.f.runs[0]).toMatchObject({
+      command: 'cmd.exe',
+      args: ['/d', '/c', shim, '--help'],
+    });
+    expect(ok.argsOf('Q1')).toContain('--effort');
+    const unsafe = await listenWithEfforts(
+      ['--agent', 'claude'],
+      { Q1: 'high' },
+      { platform: 'win32', which: { claude: 'C:\\a&b\\claude.cmd' }, run },
+    );
+    expect(unsafe.f.runs).toHaveLength(0);
+    expect(unsafe.argsOf('Q1')).not.toContain('--effort');
+  });
+
+  it('checks nothing when --agent-args set the effort, or for a custom agent', async () => {
+    const own = await listenWithEfforts(
+      ['--agent', 'claude', '--agent-args=--effort low'],
+      { Q1: 'high' },
+      { which: { claude: '/usr/bin/claude' } },
+    );
+    expect(own.f.runs).toHaveLength(0);
+    expect(own.argsOf('Q1').slice(-2)).toEqual(['--effort', 'low']);
+    const custom = await listenWithEfforts(
+      ['--agent', 'custom', '--exec', './a.sh'],
+      { Q1: 'high' },
+      {},
+    );
+    expect(custom.f.runs).toHaveLength(0);
+    expect(custom.err).toContain('effort high requested)');
+  });
+
   it('workflow wait returns a batch from the stream; workflow subtasks create/list', async () => {
     const encoder = new TextEncoder();
     const routes: Route[] = [
@@ -1118,7 +1378,11 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
       const f = makeRuntime({
         routes,
         stdin: JSON.stringify([
-          { title: 'Part A', prompt: 'Do A' },
+          {
+            title: 'Part A',
+            prompt: 'Do A',
+            agentRole: 'project-build-developer',
+          },
           { title: 'Part B', prompt: 'Do B', inputs: { n: 2 } },
         ]),
         env: {
@@ -1131,9 +1395,27 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
         ['workflow', 'subtasks', 'create', 'L1', '-p', P, '--file', '-'],
         f.rt,
       );
-      return { code, out: f.stdout() };
+      return { code, out: f.stdout(), f };
     })();
     expect(created.code).toBe(0);
+    const sent = created.f.requests.find((r) => r.method === 'POST');
+    expect(JSON.parse(sent?.body ?? '{}')).toEqual({
+      subtasks: [
+        {
+          title: 'Part A',
+          prompt: 'Do A',
+          agentRole: 'project-build-developer',
+        },
+        { title: 'Part B', prompt: 'Do B', inputs: { n: 2 } },
+      ],
+    });
+    const subtask = { title: 'A', prompt: 'B' };
+    expect(() =>
+      parseSubtasks(JSON.stringify([{ ...subtask, agentRole: 3 }])),
+    ).toThrow(/agentRole/);
+    expect(
+      parseSubtasks(JSON.stringify([{ ...subtask, agentRole: null }])),
+    ).toEqual([{ ...subtask, agentRole: null }]);
     expect(created.out).toContain('Created 2 sub-task(s) of L1');
     const list = await cli(
       ['workflow', 'subtasks', 'list', 'L1', '-p', P],

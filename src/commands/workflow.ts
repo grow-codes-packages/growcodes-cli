@@ -212,6 +212,8 @@ export function parseSubtasks(text: string): HarnessSubtaskSpec[] {
       throw usageError(
         `Sub-task ${index + 1} needs a non-empty "title" and "prompt"`,
       );
+    if (spec.agentRole != null && typeof spec.agentRole !== 'string')
+      throw usageError(`Sub-task ${index + 1}: "agentRole" must be text`);
     return spec as HarnessSubtaskSpec;
   });
 }
@@ -796,8 +798,9 @@ export const workflowCommands: CommandDef[] = [
       'workflow subtasks create <leaseId> --file <subtasks.json|-> | workflow subtasks list <leaseId>',
     maxArgs: 2,
     details:
-      'create: a JSON array of {title, prompt, inputs?, outputSchema?} (at most 80 per call, 200 per\n' +
-      'lease). Every sub-task becomes a lease other workers claim (for example the slots of\n' +
+      'create: a JSON array of {title, prompt, inputs?, outputSchema?, agentRole?} (at most 80 per\n' +
+      'call, 200 per lease). agentRole is the role your instructions name for that worker, so Grow can\n' +
+      'ask for its effort. Every sub-task becomes a lease other workers claim (for example the slots of\n' +
       '`growcodes listen`). list: the sub-tasks of the lease, their state and accepted outputs.\n' +
       'Only the holder of an OpenCode, agent or sandbox-agent lease can create sub-tasks.',
     flags: { ...FILE_FLAG },

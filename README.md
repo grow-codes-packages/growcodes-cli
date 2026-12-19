@@ -216,6 +216,21 @@ How it works:
   its stderr, secrets removed). Folders of accepted jobs are removed unless `--keep-files`.
 - `--concurrency 1-80` (default 8), `--model <name>` for Codex or Claude Code, `--once` (exit after
   the first batch; exit code 1 when a job failed), `--json` (one JSON line per event).
+- Effort: when the project owner chose an effort in Grow, each job starts its agent with it:
+  `-c model_reasoning_effort='<effort>'` for Codex, `--effort <effort>` for Claude Code. Jobs that run
+  at the same time can have different efforts. Without a choice in Grow the agent uses its own.
+  - The level is lowered when it is not available: for Codex to what the model supports according to
+    `codex debug models` (the model comes from `--model`, `--agent-args` or Codex's `config.toml`; when
+    it is not known, only levels every listed model has are used), for Claude Code to what
+    `claude --help` lists. A Claude Code version without `--effort` gets no flag, with one warning.
+  - An effort in `--agent-args` wins (write `--agent-args="--effort low …"` with `=` when the value
+    starts with `--`; it replaces the permission flags too).
+  - `CLAUDE_CODE_EFFORT_LEVEL` is removed from the environment of a Claude Code job that gets a flag,
+    because it would override the flag. The same variable under `env` in Claude Code's own
+    `settings.json` still wins.
+  - A custom agent gets `low`, `medium`, `high`, `xhigh` or `max` in `GROW_REQUESTED_EFFORT` (not set
+    when there is no choice).
+  - The `started` event shows `effort` (what was passed) and `requestedEffort` (what was asked for).
 - Ctrl+C stops claiming, releases jobs that have not started and lets running agents finish; Ctrl+C
   again stops the agents and releases their jobs. User Panel shows the CLI as listening.
 
@@ -241,7 +256,8 @@ cannot run in parallel; use 2 or more for swarm steps.
 Swarm jobs can be split into sub-tasks that other workers (for example other listener slots) pick
 up: `growcodes workflow subtasks create <leaseId> --file subtasks.json` and
 `growcodes workflow subtasks list <leaseId>` (the agents use the MCP tools `grow_create_subtasks`
-and `grow_list_subtasks`).
+and `grow_list_subtasks`). Give a sub-task an `agentRole` when the instructions name a role for its
+worker (for example `project-build-developer`), so Grow can ask for that role's effort.
 
 ### Runs, listening for work and the specification review
 

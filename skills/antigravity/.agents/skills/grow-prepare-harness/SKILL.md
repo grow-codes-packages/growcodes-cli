@@ -3,7 +3,7 @@ name: grow-prepare-harness
 description: "Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 80 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources."
 ---
 
-<!-- Grow Codes skills pack v1.5.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.6.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Prepare this harness for Grow Codes
 
@@ -128,6 +128,10 @@ max_concurrent_threads_per_session = 16
 - `--agent codex` (`codex exec`), `--agent claude` (`claude -p`), or `--agent custom --exec "<cmd>"`
   for any other agent (the prompt arrives on stdin, with `GROW_LEASE_ID` and `GROW_PROJECT_ID`).
   Without `--agent` it uses whichever of Codex and Claude Code is installed.
+- The effort the project owner set in Grow (`requestedEffort` of a job) is passed to Codex and Claude
+  Code for that job, lowered when the model or the installed version lacks that level. An effort in
+  `--agent-args` wins; a custom agent gets it in `GROW_REQUESTED_EFFORT`. The `Started` line shows
+  what was passed.
 - `--dry-run` claims nothing; `--once` exits after one batch; `--json` prints JSON lines.
 - Ctrl+C stops claiming and lets running jobs finish; Ctrl+C again stops them and releases their
   leases.
