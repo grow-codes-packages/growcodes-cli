@@ -47,6 +47,11 @@ work, and submit an output that the server validates exactly like its own agents
    - `postChecks`: what the server checks after your submission. Plan to pass them.
    - `skillHint`: load that skill (for example {{skill:grow-system-design}},
      {{skill:grow-database-design}} or {{skill:grow-implement-code}}).
+   - `requestedEffort` (optional): the reasoning effort the project owner asked for, for example
+     `high`. Use it for the sub-agent that does this lease when your app lets you choose an effort
+     per sub-agent (the nearest lower level if it lacks that one). If it does not, or the field is
+     missing or `null`, work with your current effort. Never say that an effort was applied unless
+     you set it.
 6. **Heartbeat.** Call `grow_heartbeat_node` (`growcodes workflow heartbeat <leaseId>`) every `heartbeatIntervalSeconds` while you work, and
    before any command that may run longer than half the interval. A lease without heartbeats expires
    (`lease_expired`): stop working on it and do not submit; it is reopened or falls back to Grow's
@@ -93,7 +98,8 @@ the owner starts there. One step often starts many AI nodes at once (up to 80): 
 3. Claim the batch with `grow_claim_nodes` (`projectId`, `max` up to 80, or `leaseIds`), then:
    - With sub-agents (Codex `spawn_agent`, Claude Code `Task`): claim up to your sub-agent limit
      (Codex: 16 with the Grow setup) and start one sub-agent per claimed lease, all at once. Tell each its `projectId` and `leaseId`
-     and that the lease is already claimed: it does steps 5 to 9 and does not claim. You heartbeat
+     and that the lease is already claimed: it does steps 5 to 9 and does not claim. Start it with
+     the lease's `requestedEffort` if your app allows it (step 5). You heartbeat
      all leases with one `grow_heartbeat_nodes` call (`leaseIds`) every `heartbeatIntervalSeconds`,
      and stop the sub-agent of any lease listed in `lost`. As sub-agents finish, claim more.
    - Without sub-agents: claim only what you can finish soon; work one by one, heartbeating the
@@ -119,6 +125,10 @@ domains) holds a swarm of work. Split it while you hold it:
    a self-contained `prompt`, `inputs`, optional `outputSchema`; ≤80 per call, 200 per lease;
    `growcodes workflow subtasks create <leaseId> --file subtasks.json`). Other workers (your
    sub-agents, `growcodes listen` slots) claim them; work unclaimed ones yourself.
+   - When your instructions name a role for a worker (for example `project-build-developer`), pass
+     exactly that as the sub-task's `agentRole`: Grow then asks for that role's effort
+     (`requestedEffort`). It grants nothing else. Never invent a role, and leave it out when none is
+     named or the tool has no such field.
 2. When the instructions ask for subagent, reviewer or specialist sessions, run each as a sub-task
    and use its `leaseId` wherever a session or task ID is asked for (e.g. `taskId` in review.json).
    Work done without sub-tasks does not count as a session.

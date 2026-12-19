@@ -33,6 +33,7 @@ import {
   type ListenAgent,
   type McpLaunch,
 } from './agents.js';
+import type { EffortLevel } from './effort.js';
 import type { HarnessStreamHandlers } from './sse.js';
 
 /** Longest fail reason the Platform accepts is 2,000 characters; stay below. */
@@ -98,6 +99,8 @@ export interface ListenerOptions {
   model?: string;
   /** Replaces the default permission arguments of codex/claude. */
   agentArgs?: string[];
+  /** Effort levels codex/claude support here (default: all; empty: pass none). */
+  effortLevels?: readonly EffortLevel[];
   workdir: string;
   /** Stop after the first batch of leases finished. */
   once: boolean;
@@ -696,6 +699,8 @@ export class Listener {
         exec: this.options.exec,
         model: this.options.model,
         agentArgs: this.options.agentArgs,
+        requestedEffort: instructions?.requestedEffort,
+        effortLevels: this.options.effortLevels,
         env: {
           ...this.options.childEnv,
           ...(this.options.mcp.env ?? {}),
@@ -712,6 +717,8 @@ export class Listener {
         agent: this.options.agent,
         pid: job.proc.pid ?? null,
         dir: files.dir,
+        effort: plan.effort,
+        requestedEffort: plan.requestedEffort,
       });
       this.status();
       const exit = await job.proc.exited;

@@ -170,6 +170,8 @@ export interface HarnessNodeInstructions {
   };
   postChecks: string[];
   skillHint: string | null;
+  /** Reasoning effort the project owner asked for (absent or null = no preference). */
+  requestedEffort?: string | null;
 }
 
 /** A node tool exposed to the lease holder through the node-tool bridge. */
@@ -342,6 +344,11 @@ export interface HarnessSubtaskSpec {
   prompt: string;
   outputSchema?: Record<string, unknown> | null;
   inputs?: Record<string, unknown>;
+  /**
+   * Role the instructions name for this worker, e.g. `project-build-developer`.
+   * Lets Grow ask for that role's effort; grants nothing else.
+   */
+  agentRole?: string | null;
 }
 
 /** Body of `POST .../harness/nodes/:leaseId/subtasks` (max 80 per call, 200 per parent). */

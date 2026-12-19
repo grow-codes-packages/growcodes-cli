@@ -6,6 +6,19 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
+### Added
+
+- `growcodes listen` starts Codex and Claude Code with the reasoning effort the project owner chose in
+  Grow, for each job (`requestedEffort` of the job's instructions). The level is lowered when the
+  model or the installed version does not support it, an effort in `--agent-args` wins, and custom
+  agents get `GROW_REQUESTED_EFFORT`. The `started` event shows `effort` and `requestedEffort`.
+- `growcodes workflow subtasks create` accepts an optional `agentRole` per sub-task: the role the
+  instructions name for that worker, so Grow can ask for that role's effort. It grants nothing else.
+- Skills pack 1.6.0: `grow-work-next-step` explains `requestedEffort` for sub-agents and `agentRole`
+  for sub-tasks, and `grow-prepare-harness` explains the effort of `growcodes listen`.
+
 ### Changed
 
 - Service commands automatically wait for the development stack when Grow confirms the operation

@@ -16,12 +16,21 @@ import {
   type McpLaunch,
 } from '../listen/agents.js';
 import {
+  EFFORT_LEVELS,
+  argsSetEffort,
+  claudeEffortLevels,
+  codexEffortLevels,
+  codexModel,
+  type EffortLevel,
+} from '../listen/effort.js';
+import {
   Listener,
   defaultWorkdir,
   type ListenReporter,
   type ListenerState,
 } from '../listen/scheduler.js';
 import { HarnessEventStream, abortableSleep } from '../listen/sse.js';
+import { harnessPaths } from '../paths.js';
 import { redactSecrets, redactValue } from '../redact.js';
 import { HARNESS_MAX_PARALLEL_LEASES } from '../wire-types.js';
 import { sendHeartbeat } from './auth.js';
@@ -72,6 +81,89 @@ async function resolveAgent(ctx: CommandContext): Promise<ListenAgent> {
   );
 }
 
+/** Longest wait for an agent's `--help` or model list. */
+const PROBE_TIMEOUT = { timeoutMs: 15_000 };
+
+/**
+ * Output of a program on PATH, or null when it could not be run or failed.
+ * npm's `.cmd` shims on Windows go through cmd.exe, with constant arguments
+ * and only when the path has no character that cmd.exe would interpret.
+ *
+ * @param ctx - Command context.
+ * @param command - Program name.
+ * @param args - Constant arguments.
+ */
+async function probe(
+  ctx: CommandContext,
+  command: string,
+  args: string[],
+): Promise<string | null> {
+  const file = (await ctx.rt.runner.which(command)) ?? command;
+  const shim = ctx.rt.platform === 'win32' && /\.(cmd|bat)$/i.test(file);
+  if (shim && /[&|<>^()%!"]/.test(file)) return null;
+  const result = await (shim
+    ? ctx.rt.runner.run('cmd.exe', ['/d', '/c', file, ...args], PROBE_TIMEOUT)
+    : ctx.rt.runner.run(file, args, PROBE_TIMEOUT));
+  return result.status === 0 && !result.error ? result.stdout : null;
+}
+
+/**
+ * Effort levels the local agent supports, asked once when the listener starts.
+ * Nothing is asked when the effort is not passed as a flag anyway (custom
+ * agent, or `--agent-args` that set one).
+ *
+ * @param ctx - Command context.
+ * @param agent - Agent.
+ * @param options - `--model`, parsed `--agent-args`, and where warnings go.
+ */
+async function resolveEffortLevels(
+  ctx: CommandContext,
+  agent: ListenAgent,
+  options: {
+    model?: string;
+    agentArgs?: string[];
+    warn(message: string): void;
+  },
+): Promise<readonly EffortLevel[]> {
+  if (agent === 'custom' || argsSetEffort(agent, options.agentArgs))
+    return EFFORT_LEVELS;
+  if (agent === 'claude') {
+    const help = await probe(ctx, 'claude', ['--help']);
+    const levels = claudeEffortLevels(help ?? '');
+    if (levels.length === 0)
+      options.warn(
+        help === null
+          ? 'Could not check whether `claude` supports --effort. Jobs run with its own effort, not the one set in Grow.'
+          : 'This version of Claude Code has no --effort. Jobs run with its own effort, not the one set in Grow. Update Claude Code to use it.',
+      );
+    return levels;
+  }
+  const config = await fs
+    .readFile(harnessPaths(ctx.rt).codexConfig, 'utf8')
+    .catch(() => null);
+  return codexEffortLevels(
+    await probe(ctx, 'codex', ['debug', 'models']),
+    codexModel({ ...options, config }),
+  );
+}
+
+/**
+ * Effort part of the `started` line: what the agent was started with, and the
+ * requested effort when that is something else.
+ *
+ * @param data - Details of the `started` event.
+ */
+function describeEffort(data: Record<string, unknown>): string {
+  const { effort, requestedEffort } = data;
+  if (!requestedEffort) return '';
+  if (effort === requestedEffort) return `, effort ${String(effort)}`;
+  if (effort)
+    return `, effort ${String(effort)}; ${String(requestedEffort)} requested`;
+  return data.agent === 'custom'
+    ? `, effort ${String(requestedEffort)} requested`
+    : `, effort ${String(requestedEffort)} requested but not passed`;
+}
+
 /**
  * Text for one listener event.
  *
@@ -93,7 +185,7 @@ export function describeListenEvent(
     case 'claimed':
       return `Claimed ${lease}: ${String(data.workflow ?? '')} / ${String(data.node ?? '')}`;
     case 'started':
-      return `Started ${String(data.agent)} for ${lease} (pid ${String(data.pid ?? '-')})`;
+      return `Started ${String(data.agent)} for ${lease} (pid ${String(data.pid ?? '-')}${describeEffort(data)})`;
     case 'accepted':
       return `Done ${lease}: output accepted`;
     case 'failed':
@@ -112,6 +204,8 @@ export function describeListenEvent(
       return `Claim failed in ${String(data.projectId)}: ${String(data.message)}`;
     case 'heartbeat_failed':
       return `Heartbeat failed in ${String(data.projectId)}: ${String(data.message)}`;
+    case 'warning':
+      return `Warning: ${String(data.message)}`;
     case 'error':
       return `Error${lease ? ` (${lease})` : ''}: ${String(data.message)}`;
     default:
@@ -211,6 +305,11 @@ export const listenCommands: CommandDef[] = [
       "approval_policy='never' and the Grow tools approved; claude with --permission-mode dontAsk and",
       'only mcp__grow__* plus Read/Edit/Write under the job folder allowed. --agent-args "<flags>"',
       'replaces these permission flags (keep the Grow tools allowed).',
+      '',
+      'Effort: when the project owner chose an effort in Grow, each job starts with it: codex gets',
+      "-c model_reasoning_effort='<effort>', claude gets --effort <effort>, lowered to what the",
+      'model or installed version supports; a custom agent gets GROW_REQUESTED_EFFORT. An effort in',
+      '--agent-args wins. Without a choice in Grow the agent uses its own effort.',
       '',
       'Swarm sub-tasks get priority; leases that are not sub-tasks use at most',
       'concurrency - ceil(concurrency / 4) slots so sub-tasks always find a free slot.',
@@ -343,6 +442,7 @@ export const listenCommands: CommandDef[] = [
               `Would listen on ${projectIds ? `project ${projectIds[0]}` : 'all your projects'} and run up to ${concurrency} job(s) at once.`,
               `Agent: ${agent}${agent !== 'custom' && !installed ? ' (NOT FOUND on PATH)' : ''}`,
               `Per job: ${[plan.command, ...plan.args].join(' ')}  (prompt on stdin)`,
+              'Effort: as set in Grow for each job (none set: the agent decides)',
               `Job folders: ${workdir}`,
               'Nothing was claimed.',
             ].join('\n'),
@@ -361,6 +461,11 @@ export const listenCommands: CommandDef[] = [
       // Fails early (exit 3) when not logged in.
       await ctx.session.getToken();
       const reporter = createReporter(ctx);
+      const effortLevels = await resolveEffortLevels(ctx, agent, {
+        model,
+        agentArgs,
+        warn: (message) => reporter.event('warning', { message }),
+      });
       const events = new HarnessEventStream({
         apiUrl: ctx.apiUrl,
         fetch: ctx.rt.fetch,
@@ -379,6 +484,7 @@ export const listenCommands: CommandDef[] = [
         exec,
         model,
         agentArgs,
+        effortLevels,
         workdir,
         once: flagBool(ctx.args.flags, 'once'),
         keepJobFiles: flagBool(ctx.args.flags, 'keep-files'),

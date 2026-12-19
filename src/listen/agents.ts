@@ -13,6 +13,14 @@ import type {
   HarnessNodeInstructions,
   HarnessNodeLease,
 } from '../wire-types.js';
+import {
+  EFFORT_LEVELS,
+  argsSetEffort,
+  effortArgs,
+  fitEffort,
+  mapRequestedEffort,
+  type EffortLevel,
+} from './effort.js';
 
 /** Agents `growcodes listen` can start. */
 export const LISTEN_AGENTS = ['codex', 'claude', 'custom'] as const;
@@ -39,6 +47,32 @@ export interface AgentPlan {
   stdin: string;
   cwd: string;
   env: Record<string, string>;
+  /** Effort Grow asked for (a known level), or null. */
+  requestedEffort: EffortLevel | null;
+  /** Effort passed to codex or claude on the command line, or null. */
+  effort: EffortLevel | null;
+}
+
+/** Environment variable that tells a custom agent the requested effort. */
+export const REQUESTED_EFFORT_ENV = 'GROW_REQUESTED_EFFORT';
+
+/** Claude Code reads its effort from here first, before `--effort`. */
+const CLAUDE_EFFORT_ENV = 'CLAUDE_CODE_EFFORT_LEVEL';
+
+/**
+ * Copy of an environment without one variable (any case: names are
+ * case-insensitive on Windows).
+ *
+ * @param env - Environment.
+ * @param name - Variable to leave out, upper case.
+ */
+function withoutEnv(
+  env: Record<string, string>,
+  name: string,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter(([key]) => key.toUpperCase() !== name),
+  );
 }
 
 /** Stderr bytes kept for a failure reason. */
@@ -205,6 +239,10 @@ export function splitArgs(text: string): string[] {
 /**
  * Builds the child process for a lease.
  *
+ * The requested effort becomes a flag for codex and claude, placed before the
+ * user's `--agent-args`; when those set an effort themselves, nothing is added
+ * or removed. A custom agent gets it in `GROW_REQUESTED_EFFORT`.
+ *
  * @param agent - Agent kind.
  * @param options - Working directory, prompt, MCP launch, custom command, environment.
  */
@@ -219,23 +257,45 @@ export function buildAgentPlan(
     model?: string;
     /** Replaces {@link defaultAgentArgs} (codex, claude). */
     agentArgs?: string[];
+    /** `requestedEffort` of the instructions, as the server sent it. */
+    requestedEffort?: unknown;
+    /** Levels the local agent supports (default: all; empty: never pass one). */
+    effortLevels?: readonly EffortLevel[];
     env: Record<string, string>;
   },
 ): AgentPlan {
+  const requestedEffort = mapRequestedEffort(options.requestedEffort);
   const base = {
     agent,
     stdin: options.prompt,
     cwd: options.dir,
     env: options.env,
+    requestedEffort,
+    effort: null,
   };
   if (agent === 'custom') {
     if (!options.exec?.trim())
       throw new Error('--agent custom needs --exec "<command>"');
-    return { ...base, command: options.exec, args: [], shell: true };
+    return {
+      ...base,
+      command: options.exec,
+      args: [],
+      shell: true,
+      env: {
+        ...withoutEnv(options.env, REQUESTED_EFFORT_ENV),
+        ...(requestedEffort ? { [REQUESTED_EFFORT_ENV]: requestedEffort } : {}),
+      },
+    };
   }
+  const effort =
+    requestedEffort && !argsSetEffort(agent, options.agentArgs)
+      ? fitEffort(requestedEffort, options.effortLevels ?? EFFORT_LEVELS)
+      : null;
+  const effortFlag = effort ? effortArgs(agent, effort) : [];
   if (agent === 'codex') {
     return {
       ...base,
+      effort,
       command: 'codex',
       shell: false,
       args: [
@@ -254,6 +314,7 @@ export function buildAgentPlan(
         // CLI's own settings so the proxy finds the listener's sign-in.
         '-c',
         `mcp_servers.${MCP_SERVER_NAME}.env_vars=${tomlArray(MCP_FORWARDED_ENV)}`,
+        ...effortFlag,
         ...(options.agentArgs ?? defaultAgentArgs('codex', options.dir)),
         ...(options.model ? ['-m', options.model] : []),
         // The prompt is read from stdin.
@@ -263,6 +324,8 @@ export function buildAgentPlan(
   }
   return {
     ...base,
+    effort,
+    env: effort ? withoutEnv(options.env, CLAUDE_EFFORT_ENV) : options.env,
     command: 'claude',
     shell: false,
     args: [
@@ -273,6 +336,7 @@ export function buildAgentPlan(
       '--mcp-config',
       options.mcpConfigFile,
       '--strict-mcp-config',
+      ...effortFlag,
       ...(options.agentArgs ?? defaultAgentArgs('claude', options.dir)),
       ...(options.model ? ['--model', options.model] : []),
     ],
