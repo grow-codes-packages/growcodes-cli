@@ -211,6 +211,15 @@ export function clientHeaders(
   };
 }
 
+/**
+ * Service operations can return a pending start before they dispatch any
+ * work. Only this explicit response can safely replay a write or command.
+ */
+const STACK_OPERATION =
+  /^\/?projects\/[^/]+\/(?:workspace\/(?:file|exec|tree|search|git)|services\/[^/]+\/(?:logs|restart))$/;
+const STACK_WAIT_MS = 25 * 60_000;
+const STACK_POLL_MS = 10_000;
+
 /** Platform API client. */
 export class ApiClient {
   /**
@@ -242,7 +251,7 @@ export class ApiClient {
   }
 
   /**
-   * Sends one request; retries once after a 401 when the token can refresh.
+   * Refreshes credentials once on 401 and awaits a pending development stack.
    *
    * @param method - HTTP method.
    * @param path - Path under `/api/v1/platform`.
@@ -254,17 +263,38 @@ export class ApiClient {
     options: RequestOptions = {},
   ): Promise<T> {
     let token = options.anonymous ? null : await this.tokens.getToken();
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const deadline = Date.now() + STACK_WAIT_MS;
+    let refreshed = false;
+    for (;;) {
       const response = await this.send(method, path, options, token);
-      if (response.status === 401 && token && attempt === 0) {
+      if (response.status === 401 && token && !refreshed) {
         const fresh = await this.tokens.refreshAfterUnauthorized();
         if (fresh) {
           await response.body?.cancel().catch(() => undefined);
           token = fresh;
+          refreshed = true;
           continue;
         }
       }
       const body = await readBody(response);
+      if (
+        response.status === 409 &&
+        token &&
+        STACK_OPERATION.test(path) &&
+        parseErrorBody(body, response.status).code === 'stack_starting'
+      ) {
+        if (Date.now() + STACK_POLL_MS >= deadline) {
+          throw new CliError(
+            'The stack is still starting after 25 minutes. Check stack status before retrying.',
+            'stack_start_timeout',
+            EXIT_CODES.remote,
+          );
+        }
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, STACK_POLL_MS),
+        );
+        continue;
+      }
       if (response.status >= 300) {
         throw httpError(
           response.status,
@@ -274,8 +304,6 @@ export class ApiClient {
       }
       return body as T;
     }
-    /* c8 ignore next */
-    throw new CliError('Unauthorized', 'not_authenticated', EXIT_CODES.auth);
   }
 
   /**

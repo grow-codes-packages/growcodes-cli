@@ -30,7 +30,12 @@ live domain is not part of this: the owner publishes in User Panel (the `grow-sa
 
 ## Rules
 
-- Starting a stopped stack is safe. **Stopping** it interrupts everything: ask the user, then send
+- A claimed workflow step that needs the stack starts it automatically or joins a start already
+  in progress. Do not ask for confirmation or send a second start. Keep the lease heartbeat running.
+  If a service tool returns `stack_starting`, the operation has not run. Wait 10 seconds, then retry
+  just that operation. Never repeat an accepted write. On `stack_start_failed`, stop and report
+  the reason and next action.
+- **Stopping** a stack interrupts everything: ask the user, then send
   `confirm: true`. A restart also needs `confirm: true`: send it only when the user asked for that
   restart or approved it after you explained why the diagnosis needs it.
 - Services keep their data on persistent volumes. Never delete volumes, data directories or databases,
@@ -41,7 +46,8 @@ live domain is not part of this: the owner publishes in User Panel (the `grow-sa
 
 ## Diagnose a failing service
 
-1. `grow_stack_status`: is the stack running? If stopped, ask whether to start it.
+1. `grow_stack_status`: is the stack running? For a claimed step that needs it, follow
+   the automatic start rules above. For an unrelated diagnosis, ask before starting a stopped stack.
 2. `grow_list_services`: which service is unhealthy or restarting?
 3. `grow_service_logs` with a modest line count (100 to 200): find the first real error, not the
    last symptom.

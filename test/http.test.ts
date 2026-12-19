@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ApiClient,
   httpError,
@@ -125,6 +125,66 @@ describe('error bodies', () => {
 });
 
 describe('ApiClient', () => {
+  it('waits for a pre-dispatch stack start and sends the original command exactly once after readiness', async () => {
+    vi.useFakeTimers();
+    try {
+      const path = 'projects/p1/workspace/exec';
+      const answers = [
+        json({ error: { code: 'stack_starting' } }, 409),
+        json({ code: 'stack_starting' }, 409),
+        json({ done: true }),
+      ];
+      const { api, f } = client([
+        route('POST', `${BASE}/${path}`, () => answers.shift() as Response),
+      ]);
+      const result = api.request('POST', path, { body: { command: 'run' } });
+      await vi.advanceTimersByTimeAsync(19999);
+      expect(f.requests).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toEqual({ done: true });
+      expect(f.requests.map((req) => req.body)).toEqual(
+        Array(3).fill('{"command":"run"}'),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['workspace/file', 409, 'stack_start_failed'],
+    ['workspace/file', 403, 'stack_starting'],
+    ['services/api/restart', 500, 'stack_starting'],
+    ['stack/stop', 409, 'stack_starting'],
+    ['workspace/file', 409, 'write_conflict'],
+  ] as const)('does not retry %s on %i %s', async (routeName, status, code) => {
+    const path = 'projects/p1/' + routeName;
+    const { api, f } = client([
+      route('POST', `${BASE}/${path}`, () => json({ code }, status)),
+    ]);
+    await expect(api.request('POST', path)).rejects.toMatchObject({ code });
+    expect(f.requests).toHaveLength(1);
+  });
+
+  it('bounds a slow start even when the service keeps reporting pending', async () => {
+    vi.useFakeTimers();
+    try {
+      const path = 'projects/p1/services/web/logs';
+      const { api, f } = client([
+        route('GET', `${BASE}/${path}`, () =>
+          json({ code: 'stack_starting' }, 409),
+        ),
+      ]);
+      const result = expect(api.request('GET', path)).rejects.toMatchObject({
+        code: 'stack_start_timeout',
+      });
+      await vi.advanceTimersByTimeAsync(25 * 60000);
+      await result;
+      expect(f.requests).toHaveLength(150);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends bearer, attribution headers, JSON body and query, and never follows redirects', async () => {
     const { api, f } = client([
       route('POST', `${BASE}/projects/p1/workspace/exec`, () =>
