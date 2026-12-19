@@ -182,6 +182,11 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 | Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                                                   |
 | Maintenance       | `doctor`, `update`                                                                                                                                          |
 
+When a claimed workflow step needs a stopped development stack, Grow starts it automatically.
+The connected app needs the `stack:lifecycle` scope and the user needs permission to start the
+stack. Keep the lease heartbeat running while you wait. The CLI waits up to 25 minutes
+for service work that explicitly reports a pending start. It never retries an accepted write.
+
 ### Run AI work on your machine: `growcodes listen`
 
 When a project's AI executor is **My harness**, every AI step of its workflows waits for your AI.

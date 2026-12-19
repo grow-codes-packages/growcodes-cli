@@ -4,6 +4,15 @@ All notable changes to `@grow-codes/cli` and the Grow Codes skills pack are docu
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (before `1.0.0`, a minor release may change behaviour).
 
+## [Unreleased]
+
+### Changed
+
+- Service commands automatically wait for the development stack when Grow confirms the operation
+  has not started yet.
+- The `grow-stack-ops` skill explains how to wait for a claimed step's automatic stack start,
+  retry pending service work and report a failed start. Stop and restart still require confirmation.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

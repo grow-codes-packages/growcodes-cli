@@ -486,6 +486,20 @@ describe('names match the contract and the CLI', () => {
 });
 
 describe('safety content', () => {
+  it('distinguishes an automatic start for claimed work from an unrelated diagnosis', () => {
+    const ops = source.skills.find(
+      (entry) => entry.name === 'grow-stack-ops',
+    ).body;
+    const text = ops.replace(/\s+/g, ' ');
+    assert.match(text, /claimed workflow step .*starts it automatically/);
+    assert.match(text, /Do not ask for confirmation or send a second start/);
+    assert.match(text, /stack_starting.*retry just that operation/);
+    assert.match(text, /Never repeat an accepted write/);
+    assert.match(text, /stack_start_failed.*report the reason/);
+    assert.match(text, /unrelated diagnosis, ask before starting/);
+    assert.match(text, /Stopping.*ask the user.*confirm: true/);
+  });
+
   const safety = source.skills.find(
     (skill) => skill.name === 'grow-safety',
   ).body;

@@ -155,7 +155,7 @@
     "antigravity/.agents/skills/grow-implement-code/SKILL.md": "cd672889a4da9ee2a76e8abd71a84f9af7ced8d4af9390d7241e62173a4ac244",
     "antigravity/.agents/skills/grow-prepare-harness/SKILL.md": "1acc9521dc5237016ed35fd192a830afdefe041342574d404b229aa6df22657f",
     "antigravity/.agents/skills/grow-project-basics/SKILL.md": "be58062c8365d357c669c7b6d5ae2c60cea1bee6fd5945ee631135ff651c9c48",
-    "antigravity/.agents/skills/grow-stack-ops/SKILL.md": "cb2e087ef11c6d7794392a49de768161e4686b362dcd53eed24edec0964ac269",
+    "antigravity/.agents/skills/grow-stack-ops/SKILL.md": "4b8172ac10e37bbab8a4d0f9e1e858c3ec8b1bbb106adfb4d7a3d599e8dffd39",
     "antigravity/.agents/skills/grow-system-design/SKILL.md": "2447269c4aa1988cb65a6c37ba3c2b61c6cf7a590036f5eaab4fe4c49c78401c",
     "antigravity/.agents/skills/grow-work-next-step/SKILL.md": "77f479d339149f4e8adaf4f0909ca0e7011bf24126d25e276bc9d8c0494a77be",
     "antigravity/mcp_config.json": "51203707b8d72200206a15c1bb4bb99701ce862a23d005db16abdc93edd0e339",
@@ -170,7 +170,7 @@
     "claude/skills/grow-prepare-harness/SKILL.md": "db0a8c7471cd3986599cbbbc99d800103c3398a15526edaa9b60fec1a1858026",
     "claude/skills/grow-project-basics/SKILL.md": "d2958f8fc293a267823fe14f2a587982e094798fd0bb3c501ab4251dd72fd062",
     "claude/skills/grow-safety/SKILL.md": "b20eeb9bdad6c56d590e4a7d87b3afd91f61a0cd39626ce332a4ee417d314eb4",
-    "claude/skills/grow-stack-ops/SKILL.md": "a20c5cbd1402e4f19c26db14f76ea188cb94d2ba87ee5f1af927390bbde03d82",
+    "claude/skills/grow-stack-ops/SKILL.md": "cf3213a26a8d86f150a5511eb417a0d4eb9d755f034f17f3dce4d5940655789d",
     "claude/skills/grow-system-design/SKILL.md": "7cd266081874d246848497aff7d37739aa623d4065122e96980e09a081eaf878",
     "claude/skills/grow-work-next-step/SKILL.md": "261f1958441c2cc310cd1c8a36aac7285e1331632b69aa427564c08ed3766d8c",
     "codex/AGENTS.md": "8d249bf5199d28f609bd27802a2c09b459f332c9d19c916da6cc0f84db6db7e8",
@@ -182,7 +182,7 @@
     "codex/skills/grow-prepare-harness/SKILL.md": "db0a8c7471cd3986599cbbbc99d800103c3398a15526edaa9b60fec1a1858026",
     "codex/skills/grow-project-basics/SKILL.md": "d2958f8fc293a267823fe14f2a587982e094798fd0bb3c501ab4251dd72fd062",
     "codex/skills/grow-safety/SKILL.md": "b20eeb9bdad6c56d590e4a7d87b3afd91f61a0cd39626ce332a4ee417d314eb4",
-    "codex/skills/grow-stack-ops/SKILL.md": "a20c5cbd1402e4f19c26db14f76ea188cb94d2ba87ee5f1af927390bbde03d82",
+    "codex/skills/grow-stack-ops/SKILL.md": "cf3213a26a8d86f150a5511eb417a0d4eb9d755f034f17f3dce4d5940655789d",
     "codex/skills/grow-system-design/SKILL.md": "7cd266081874d246848497aff7d37739aa623d4065122e96980e09a081eaf878",
     "codex/skills/grow-work-next-step/SKILL.md": "261f1958441c2cc310cd1c8a36aac7285e1331632b69aa427564c08ed3766d8c"
   }
