@@ -5,8 +5,9 @@
 .DESCRIPTION
   irm https://downloads.grow.codes/cli/install.ps1 | iex
 
-  Install and connect an AI app in one line (claude, codex, antigravity or
-  auto = every app found on this computer):
+  Install and connect an AI app in one line (claude, codex, antigravity,
+  opencode, copilot, windsurf, pi, kilo, cline, roo or auto = every app found
+  on this computer):
 
   $env:GROWCODES_SETUP='antigravity'; $env:GROWCODES_MCP_URL='https://mcp.grc1.dev/mcp'; $env:GROWCODES_API_URL='https://api.grc1.dev'; irm https://downloads.grow.codes/cli/install.ps1 | iex
 
@@ -29,7 +30,8 @@
 
   Environment:
     GROWCODES_SETUP          after installing, run `growcodes setup --client <value> --yes`;
-                             one of claude, codex, antigravity, auto (default: not run)
+                             one of claude, codex, antigravity, opencode, copilot, windsurf,
+                             pi, kilo, cline, roo, auto (default: not run)
     GROWCODES_API_URL        Grow API URL used by setup (default: the CLI's default)
     GROWCODES_MCP_URL        Grow MCP URL used by setup (default: the CLI's default)
     GROWCODES_VERSION        version to install (default: latest)
@@ -50,7 +52,7 @@
   $DefaultBase = 'https://downloads.grow.codes/cli'
   $GitHubReleases = 'https://github.com/grow-codes-packages/growcodes-cli/releases'
   $DefaultNodeDist = 'https://nodejs.org/dist/latest-v22.x'
-  $SetupClients = @('claude', 'codex', 'antigravity', 'auto')
+  $SetupClients = @('claude', 'codex', 'antigravity', 'opencode', 'copilot', 'windsurf', 'pi', 'kilo', 'cline', 'roo', 'auto')
 
   function Fail([string]$Message) {
     Write-Error "growcodes-install: error: $Message"
@@ -208,7 +210,7 @@
 
   $Setup = ([string]$env:GROWCODES_SETUP).Trim().ToLowerInvariant()
   if ($Setup -and ($SetupClients -notcontains $Setup)) {
-    Fail "GROWCODES_SETUP must be claude, codex, antigravity or auto (got '$env:GROWCODES_SETUP')"
+    Fail "GROWCODES_SETUP must be claude, codex, antigravity, opencode, copilot, windsurf, pi, kilo, cline, roo or auto (got '$env:GROWCODES_SETUP')"
   }
 
   $Base = if ($env:GROWCODES_DOWNLOAD_BASE) { $env:GROWCODES_DOWNLOAD_BASE } else { $DefaultBase }
@@ -316,7 +318,7 @@
       }
       Say 'done'
     } else {
-      Write-Host 'Next: growcodes setup   (connects Claude, Codex or Antigravity; add --dry-run to preview)'
+      Write-Host 'Next: growcodes setup   (connects your installed AI apps; add --dry-run to preview)'
     }
   } finally {
     Remove-Item -Recurse -Force -LiteralPath $Tmp -ErrorAction SilentlyContinue

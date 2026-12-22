@@ -137,6 +137,7 @@ describe('generated layouts', () => {
       manifest.harnesses.claude.marketplace,
       ...manifest.harnesses.codex.files,
       ...manifest.harnesses.antigravity.files,
+      ...manifest.harnesses.agentskills.files,
     ].sort();
     const expected = [...rendered.keys()]
       .filter((path) => path !== 'manifest.json')
@@ -235,7 +236,7 @@ describe('Claude plugin layout', () => {
     assert.ok(marketplace.owner?.name);
   });
 
-  for (const harness of ['claude', 'codex']) {
+  for (const harness of ['claude', 'codex', 'agentskills']) {
     it(`${harness} skills have valid SKILL.md frontmatter`, () => {
       const dirs = listFiles(
         join(PACK_ROOT, harness, 'skills'),
@@ -740,6 +741,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
     for (const path of [
       'claude/skills/grow-safety/SKILL.md',
       'codex/skills/grow-safety/SKILL.md',
+      'agentskills/skills/grow-safety/SKILL.md',
       'antigravity/.agents/rules/grow-safety.md',
       'codex/AGENTS.md',
     ])
@@ -748,7 +750,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       flat(readPack('claude/README.md')),
       /never controls User Panel or any Grow website/,
     );
-    for (const harness of ['claude', 'codex'])
+    for (const harness of ['claude', 'codex', 'agentskills'])
       assert.match(
         flat(readPack(`${harness}/skills/grow-prepare-harness/SKILL.md`)),
         NO_COMPUTER_USE,
@@ -801,7 +803,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
     assert.ok(brainstorm, 'skill exists');
     assert.equal(brainstorm.antigravity, 'skill');
     assert.match(brainstorm.description, /grow_review_specification/);
-    for (const harness of ['claude', 'codex']) {
+    for (const harness of ['claude', 'codex', 'agentskills']) {
       const { data } = parseFrontmatter(
         readPack(`${harness}/skills/grow-brainstorm-specification/SKILL.md`),
       );
@@ -930,6 +932,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
     for (const path of [
       'claude/skills/grow-prepare-harness/SKILL.md',
       'codex/skills/grow-prepare-harness/SKILL.md',
+      'agentskills/skills/grow-prepare-harness/SKILL.md',
       'antigravity/.agents/skills/grow-prepare-harness/SKILL.md',
     ])
       assert.match(flat(readPack(path)), /growcodes listen/, path);

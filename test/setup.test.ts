@@ -63,7 +63,7 @@ describe('setup argument parsing', () => {
     expect(selectClients('auto', found)).toEqual(['codex', 'antigravity']);
     expect(() =>
       selectClients('auto', [app('claude', false), app('codex', false)]),
-    ).toThrow(/No Claude, Codex or Antigravity/);
+    ).toThrow(/No supported AI app configuration found/);
   });
 
   it('reads the pack version of an installed skill or marked block', () => {

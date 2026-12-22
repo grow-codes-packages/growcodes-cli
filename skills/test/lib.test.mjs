@@ -196,6 +196,10 @@ describe('renderTemplate', () => {
       'the `grow-safety` skill',
     );
     assert.equal(
+      renderTemplate('{{skill:grow-safety}}', 'agentskills', source),
+      'the `grow-safety` skill',
+    );
+    assert.equal(
       renderTemplate('{{skill:grow-safety}}', 'antigravity', source),
       'the `grow-safety` rule',
     );

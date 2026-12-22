@@ -12,6 +12,13 @@ export const HARNESS_CLIENT_KINDS = [
   'claude',
   'codex',
   'antigravity',
+  'opencode',
+  'copilot',
+  'windsurf',
+  'pi',
+  'kilo',
+  'cline',
+  'roo',
   'cli',
   'other',
 ] as const;

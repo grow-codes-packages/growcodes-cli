@@ -34,6 +34,19 @@ import {
   type SkillsPack,
 } from './skills-pack.js';
 
+/** Harnesses supported by `growcodes connect <harness>`. */
+export type ConnectHarness =
+  | 'claude'
+  | 'codex'
+  | 'antigravity'
+  | 'opencode'
+  | 'copilot'
+  | 'windsurf'
+  | 'pi'
+  | 'kilo'
+  | 'cline'
+  | 'roo';
+
 /** How the harness reaches Grow. */
 export type ConnectMode = 'proxy' | 'remote';
 
@@ -65,7 +78,7 @@ export interface ConnectAction {
 
 /** Result of a connect run. */
 export interface ConnectReport {
-  harness: PackHarness;
+  harness: ConnectHarness;
   mode: ConnectMode;
   dryRun: boolean;
   packVersion: string | null;
@@ -524,6 +537,380 @@ export async function connectAntigravity(
   }
   return {
     harness: 'antigravity',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Installs the shared Agent Skills (`agentskills/skills/<name>/SKILL.md`)
+ * layout into a harness's skills directory, or records a skip if unbundled.
+ *
+ * @param plan - Plan.
+ * @param pack - Skills pack (null = not bundled).
+ * @param opts - Connect options.
+ * @param destSkillsDir - Destination skills directory.
+ */
+async function installAgentSkills(
+  plan: Plan,
+  pack: SkillsPack | null,
+  opts: ConnectOptions,
+  destSkillsDir: string,
+): Promise<void> {
+  if (opts.skills && pack) {
+    await installSkills(
+      plan,
+      pack,
+      'agentskills',
+      'agentskills/skills/',
+      destSkillsDir,
+    );
+  } else if (opts.skills) {
+    plan.skip('skills pack is not bundled with this build');
+  }
+}
+
+/**
+ * Builds an OpenCode/Kilo MCP server entry (remote HTTP or local stdio proxy).
+ *
+ * @param rt - Runtime.
+ * @param opts - Options.
+ */
+function openCodeMcpEntry(
+  rt: Runtime,
+  opts: ConnectOptions,
+): Record<string, unknown> {
+  if (opts.mode === 'remote') {
+    return { type: 'remote', url: opts.mcpUrl, enabled: true };
+  }
+  const launch = proxyLaunch(rt, opts);
+  return {
+    type: 'local',
+    command: [launch.command, ...launch.args],
+    ...(launch.env ? { environment: launch.env } : {}),
+    enabled: true,
+  };
+}
+
+/**
+ * Upserts an MCP server into an OpenCode JSON config: preserves existing keys,
+ * adds `$schema` if absent, and writes to `mcp.servers.<name>` when
+ * `mcp.servers` is already an object, else `mcp.<name>`.
+ *
+ * @param existing - Current parsed JSON object (null when missing).
+ * @param name - Server name.
+ * @param entry - Server entry.
+ */
+function upsertOpenCodeConfig(
+  existing: Record<string, unknown> | null,
+  name: string,
+  entry: Record<string, unknown>,
+): string {
+  const schema = 'https://opencode.ai/config.json';
+  const doc: Record<string, unknown> = existing
+    ? { ...existing }
+    : { $schema: schema };
+  if (!('$schema' in doc)) doc.$schema = schema;
+  const currentMcp = doc.mcp;
+  const mcp: Record<string, unknown> =
+    currentMcp && typeof currentMcp === 'object' && !Array.isArray(currentMcp)
+      ? { ...(currentMcp as Record<string, unknown>) }
+      : {};
+  const nested = mcp.servers;
+  if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+    mcp.servers = {
+      ...(nested as Record<string, unknown>),
+      [name]: entry,
+    };
+  } else {
+    mcp[name] = entry;
+  }
+  doc.mcp = mcp;
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/**
+ * Connects OpenCode (`opencode.json` + Agent Skills).
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectOpenCode(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const file = opts.configPath ?? paths.opencodeConfig;
+  const text = upsertOpenCodeConfig(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    openCodeMcpEntry(rt, opts),
+  );
+  await plan.write(file, text, `OpenCode MCP server "${MCP_SERVER_NAME}"`);
+  if (opts.mode === 'remote') {
+    plan.hint(`Sign in from OpenCode: opencode mcp auth ${MCP_SERVER_NAME}`);
+  }
+  await installAgentSkills(plan, pack, opts, paths.opencodeSkillsDir);
+  return {
+    harness: 'opencode',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Connects GitHub Copilot CLI (`~/.copilot/mcp-config.json` + skills) and,
+ * when VS Code's user directory exists (or `--force` is set), VS Code's
+ * `mcp.json`.
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectCopilot(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const launch = proxyLaunch(rt, opts);
+  const file = opts.configPath ?? paths.copilotMcpConfig;
+  const copilotEntry =
+    opts.mode === 'remote'
+      ? { type: 'http', url: opts.mcpUrl, tools: ['*'] }
+      : {
+          type: 'local',
+          command: launch.command,
+          args: launch.args,
+          ...(launch.env ? { env: launch.env } : {}),
+          tools: ['*'],
+        };
+  const { text } = upsertJsonMcpServer(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    copilotEntry,
+  );
+  await plan.write(
+    file,
+    text,
+    `GitHub Copilot CLI MCP server "${MCP_SERVER_NAME}"`,
+  );
+
+  if (opts.force || (await pathExists(paths.vscodeUserDir))) {
+    const vscodeEntry =
+      opts.mode === 'remote'
+        ? { type: 'http', url: opts.mcpUrl }
+        : { type: 'stdio', ...launch };
+    const { text: vscodeText } = upsertJsonMcpServer(
+      await readJsonObject(paths.vscodeMcpConfig),
+      MCP_SERVER_NAME,
+      vscodeEntry,
+      'servers',
+    );
+    await plan.write(
+      paths.vscodeMcpConfig,
+      vscodeText,
+      `VS Code MCP server "${MCP_SERVER_NAME}"`,
+    );
+  }
+
+  await installAgentSkills(plan, pack, opts, paths.copilotSkillsDir);
+  return {
+    harness: 'copilot',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Connects Windsurf (`~/.codeium/windsurf/mcp_config.json` + Agent Skills).
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectWindsurf(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const file = opts.configPath ?? paths.windsurfMcpConfig;
+  const entry =
+    opts.mode === 'remote'
+      ? { serverUrl: opts.mcpUrl }
+      : { ...proxyLaunch(rt, opts) };
+  const { text } = upsertJsonMcpServer(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    entry,
+  );
+  await plan.write(
+    file,
+    text,
+    `Windsurf MCP server "${MCP_SERVER_NAME}" (restart Windsurf)`,
+  );
+  await installAgentSkills(plan, pack, opts, paths.windsurfSkillsDir);
+  return {
+    harness: 'windsurf',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Connects Pi (`~/.pi/agent/mcp.json` + Agent Skills).
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectPi(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const file = opts.configPath ?? paths.piMcpConfig;
+  const entry =
+    opts.mode === 'remote'
+      ? { url: opts.mcpUrl }
+      : { ...proxyLaunch(rt, opts) };
+  const { text } = upsertJsonMcpServer(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    entry,
+  );
+  await plan.write(file, text, `Pi MCP server "${MCP_SERVER_NAME}"`);
+  plan.hint(
+    'Pi requires an MCP adapter extension: run `pi install npm:pi-mcp-adapter` if not already installed.',
+  );
+  await installAgentSkills(plan, pack, opts, paths.piSkillsDir);
+  return {
+    harness: 'pi',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Connects Kilo (`kilo.json` + Agent Skills).
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectKilo(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const file = opts.configPath ?? paths.kiloConfig;
+  const { text } = upsertJsonMcpServer(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    openCodeMcpEntry(rt, opts),
+    'mcp',
+  );
+  await plan.write(file, text, `Kilo MCP server "${MCP_SERVER_NAME}"`);
+  await installAgentSkills(plan, pack, opts, paths.kiloSkillsDir);
+  return {
+    harness: 'kilo',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Connects Cline (`cline_mcp_settings.json` + `~/.cline/skills`).
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectCline(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const file = opts.configPath ?? paths.clineMcpConfig;
+  const entry =
+    opts.mode === 'remote'
+      ? { type: 'streamableHttp', url: opts.mcpUrl }
+      : { ...proxyLaunch(rt, opts) };
+  const { text } = upsertJsonMcpServer(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    entry,
+  );
+  await plan.write(file, text, `Cline MCP server "${MCP_SERVER_NAME}"`);
+  await installAgentSkills(plan, pack, opts, paths.clineSkillsDir);
+  return {
+    harness: 'cline',
+    mode: opts.mode,
+    dryRun: opts.dryRun,
+    packVersion: pack?.manifest.version ?? null,
+    actions: plan.actions,
+  };
+}
+
+/**
+ * Connects Roo Code (`mcp_settings.json` + `~/.roo/skills`).
+ *
+ * @param rt - Runtime.
+ * @param paths - Harness paths.
+ * @param opts - Options.
+ * @param pack - Skills pack.
+ */
+export async function connectRoo(
+  rt: Runtime,
+  paths: HarnessPaths,
+  opts: ConnectOptions,
+  pack: SkillsPack | null,
+): Promise<ConnectReport> {
+  const plan = new Plan(opts.dryRun);
+  const file = opts.configPath ?? paths.rooMcpConfig;
+  const entry =
+    opts.mode === 'remote'
+      ? { type: 'streamableHttp', url: opts.mcpUrl }
+      : { ...proxyLaunch(rt, opts) };
+  const { text } = upsertJsonMcpServer(
+    await readJsonObject(file),
+    MCP_SERVER_NAME,
+    entry,
+  );
+  await plan.write(file, text, `Roo Code MCP server "${MCP_SERVER_NAME}"`);
+  await installAgentSkills(plan, pack, opts, paths.rooSkillsDir);
+  return {
+    harness: 'roo',
     mode: opts.mode,
     dryRun: opts.dryRun,
     packVersion: pack?.manifest.version ?? null,

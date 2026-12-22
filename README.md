@@ -5,7 +5,8 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Work on your [Grow Codes](https://grow.codes) projects from the terminal, and connect your own AI
-harness (Claude, Codex or Antigravity) to Grow Codes. The CLI talks to the public Grow Codes
+harness (Claude, Codex, Antigravity, OpenCode, VS Code / GitHub Copilot, Windsurf, Pi, Kilo Code,
+Cline or Roo Code) to Grow Codes. The CLI talks to the public Grow Codes
 Platform API (`https://api.grow.codes`) and the Grow MCP server (`https://mcp.grow.codes/mcp`).
 
 This repository holds:
@@ -126,12 +127,19 @@ backup of every file it changes) and installs the skills pack shipped with this 
 file is checked against the pack's `manifest.json` SHA-256 before it is written. `--dry-run` shows
 the changes without writing anything.
 
-| Harness        | MCP config                                                                                            | Skills                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code    | `claude mcp add-json --scope user grow …`, or `~/.claude.json` when `claude` is not on PATH (Windows) | `~/.claude/skills/grow-*`                                                                                                                                    |
-| Claude Desktop | `claude_desktop_config.json` (stdio proxy); in remote mode add the connector in Settings → Connectors | zip each `~/.claude/skills/grow-*` folder and upload it in Settings → Capabilities → Skills                                                                  |
-| Codex          | `~/.codex/config.toml` `[mcp_servers.grow]`                                                           | `~/.codex/skills/grow-*` and a marked block in `~/.codex/AGENTS.md`                                                                                          |
-| Antigravity    | `~/.gemini/config/mcp_config.json`                                                                    | skills in `~/.gemini/config/skills/grow-*`, the always-on `grow-safety` rule in `~/.gemini/config/rules/`; `--workspace <dir>` adds them to `<dir>/.agents/` |
+| Harness           | MCP config                                                                                            | Skills                                                                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Claude Code       | `claude mcp add-json --scope user grow …`, or `~/.claude.json` when `claude` is not on PATH (Windows) | `~/.claude/skills/grow-*`                                                                                                                                    |
+| Claude Desktop    | `claude_desktop_config.json` (stdio proxy); in remote mode add the connector in Settings → Connectors | zip each `~/.claude/skills/grow-*` folder and upload it in Settings → Capabilities → Skills                                                                  |
+| Codex             | `~/.codex/config.toml` `[mcp_servers.grow]`                                                           | `~/.codex/skills/grow-*` and a marked block in `~/.codex/AGENTS.md`                                                                                          |
+| Antigravity       | `~/.gemini/config/mcp_config.json`                                                                    | skills in `~/.gemini/config/skills/grow-*`, the always-on `grow-safety` rule in `~/.gemini/config/rules/`; `--workspace <dir>` adds them to `<dir>/.agents/` |
+| OpenCode          | `~/.config/opencode/opencode.json` (`mcp.grow` / `mcp.servers.grow`)                                  | `~/.config/opencode/skills/grow-*` (`agentskills`)                                                                                                           |
+| Copilot / VS Code | `~/.copilot/mcp-config.json` and VS Code `User/mcp.json`                                              | `~/.copilot/skills/grow-*` (`agentskills`)                                                                                                                   |
+| Windsurf          | `~/.codeium/windsurf/mcp_config.json`                                                                 | `~/.codeium/windsurf/skills/grow-*` (`agentskills`)                                                                                                          |
+| Pi Harness        | `~/.pi/agent/mcp.json` (use with `pi install npm:pi-mcp-adapter`)                                     | `~/.pi/agent/skills/grow-*` (`agentskills`)                                                                                                                  |
+| Kilo Code         | `~/.config/kilo/kilo.json` (`mcp.grow`)                                                               | `~/.config/kilo/skills/grow-*` (`agentskills`)                                                                                                               |
+| Cline             | VS Code globalStorage `saoudrizwan.claude-dev/settings/cline_mcp_settings.json`                       | `~/.cline/skills/grow-*` (`agentskills`)                                                                                                                     |
+| Roo Code          | VS Code globalStorage `rooveterinaryinc.roo-cline/settings/mcp_settings.json`                         | `~/.roo/skills/grow-*` (`agentskills`)                                                                                                                       |
 
 Antigravity: quit and reopen the app, then click **Authenticate** next to `grow` in Plugins →
 Installed → MCP Servers, sign in to Grow and paste the code the browser shows. Versions before
@@ -179,7 +187,7 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 | Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                           |
 | Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                          |
 | Workflows         | `listen`, `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool\|subtasks` |
-| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                                                   |
+| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity\|opencode\|copilot\|windsurf\|pi\|kilo\|cline\|roo`                |
 | Maintenance       | `doctor`, `update`                                                                                                                                          |
 
 When a claimed workflow step needs a stopped development stack, Grow starts it automatically.
@@ -194,8 +202,10 @@ A single step can start many AI nodes at once. `growcodes listen` receives them 
 waiting and runs up to 80 at once, each with its own local agent:
 
 ```sh
-growcodes listen --project <projectId>                 # Codex or Claude Code, whichever is installed
+growcodes listen --project <projectId>                 # Codex, Claude, OpenCode, Pi, Copilot or Kilo
 growcodes listen --all --concurrency 20 --agent claude  # every project, 20 jobs at once
+growcodes listen --agent opencode --project <projectId> # OpenCode (`opencode run --format json`)
+growcodes listen --agent pi --project <projectId>       # Pi Harness (`pi --mode json --thinking …`)
 growcodes listen --agent custom --exec "./my-agent.sh"  # any agent: prompt on stdin, GROW_LEASE_ID set
 growcodes listen --dry-run                              # show what would run, claim nothing
 ```

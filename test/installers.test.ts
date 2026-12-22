@@ -36,6 +36,16 @@ describe('installers', () => {
         expect(text).toContain(name);
       expect(text).toContain('https://mcp.grc1.dev/mcp');
       expect(text).toMatch(/claude.*codex.*antigravity.*auto/);
+      for (const client of [
+        'opencode',
+        'copilot',
+        'windsurf',
+        'pi',
+        'kilo',
+        'cline',
+        'roo',
+      ])
+        expect(text).toContain(client);
     },
   );
 });

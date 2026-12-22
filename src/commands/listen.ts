@@ -1,7 +1,8 @@
 /**
  * `growcodes listen`: receive Grow AI work over a live event stream and run up
- * to 80 jobs at once, each with its own local agent (Codex, Claude Code or a
- * custom command) that uses the Grow tools through `growcodes mcp`.
+ * to 80 jobs at once, each with its own local agent (Codex, Claude Code,
+ * OpenCode, Pi, GitHub Copilot, Kilo Code or a custom command) that uses the
+ * Grow tools through `growcodes mcp`.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -57,9 +58,19 @@ export function listenConcurrency(value: number | undefined): number {
   return value;
 }
 
+/** Auto-detection order when `--agent` and `--exec` are not set. */
+const AUTO_AGENTS = [
+  'codex',
+  'claude',
+  'opencode',
+  'pi',
+  'copilot',
+  'kilo',
+] as const;
+
 /**
- * Picks the agent: `--agent`, else custom when `--exec` is given, else Codex
- * or Claude Code, whichever is installed.
+ * Picks the agent: `--agent`, else custom when `--exec` is given, else the
+ * first installed built-in agent.
  *
  * @param ctx - Command context.
  */
@@ -74,10 +85,10 @@ async function resolveAgent(ctx: CommandContext): Promise<ListenAgent> {
     throw usageError('--agent custom needs --exec "<command>"');
   if (flag) return flag as ListenAgent;
   if (exec?.trim()) return 'custom';
-  for (const agent of ['codex', 'claude'] as const)
+  for (const agent of AUTO_AGENTS)
     if (await ctx.rt.runner.which(agent)) return agent;
   throw usageError(
-    'Neither `codex` nor `claude` is on PATH. Install one, or run your own agent with --agent custom --exec "<command>".',
+    'No supported agent (`codex`, `claude`, `opencode`, `pi`, `copilot`, or `kilo`) is on PATH. Install one, or run your own agent with --agent custom --exec "<command>".',
   );
 }
 
@@ -125,7 +136,14 @@ async function resolveEffortLevels(
     warn(message: string): void;
   },
 ): Promise<readonly EffortLevel[]> {
-  if (agent === 'custom' || argsSetEffort(agent, options.agentArgs))
+  if (agent === 'copilot') return [];
+  if (
+    agent === 'custom' ||
+    agent === 'opencode' ||
+    agent === 'pi' ||
+    agent === 'kilo' ||
+    argsSetEffort(agent, options.agentArgs)
+  )
     return EFFORT_LEVELS;
   if (agent === 'claude') {
     const help = await probe(ctx, 'claude', ['--help']);
@@ -159,7 +177,7 @@ function describeEffort(data: Record<string, unknown>): string {
   if (effort === requestedEffort) return `, effort ${String(effort)}`;
   if (effort)
     return `, effort ${String(effort)}; ${String(requestedEffort)} requested`;
-  return data.agent === 'custom'
+  return data.agent === 'custom' || data.agent === 'copilot'
     ? `, effort ${String(requestedEffort)} requested`
     : `, effort ${String(requestedEffort)} requested but not passed`;
 }
@@ -289,26 +307,30 @@ export const listenCommands: CommandDef[] = [
     summary:
       'Receive Grow AI work live and run up to 80 jobs at once with local agents',
     usage:
-      'listen [--project <id> | --all] [--concurrency <1-80>] [--agent codex|claude|custom] [--exec "<cmd>"] [--workdir <dir>] [--once] [--dry-run] [--json]',
+      'listen [--project <id> | --all] [--concurrency <1-80>] [--agent codex|claude|opencode|pi|copilot|kilo|custom] [--exec "<cmd>"] [--workdir <dir>] [--once] [--dry-run] [--json]',
     details: [
       'Opens the harness event stream (long-polls when it is not available), claims claimable',
       'leases in batches up to the free slots, and starts one local agent per lease in',
-      '<workdir>/<leaseId>/ (PROMPT.md, instructions.json, mcp.json, agent.log). Each agent gets the',
-      'Grow tools through `growcodes mcp`, reads its instructions, works and submits. The listener',
-      'keeps every lease alive with one batch heartbeat, stops an agent whose lease was cancelled,',
-      'and fails a lease whose agent exited without submitting.',
+      '<workdir>/<leaseId>/ (PROMPT.md, instructions.json, mcp.json, opencode.json, kilo.json,',
+      '.pi/mcp.json, agent.log). Each agent gets the Grow tools through `growcodes mcp`, reads its',
+      'instructions, works and submits. The listener keeps every lease alive with one batch',
+      'heartbeat, stops an agent whose lease was cancelled, and fails a lease whose agent exited',
+      'without submitting.',
       '',
-      'Agents: codex (`codex exec`), claude (`claude -p`), or custom: --exec "<command>" gets the',
-      'prompt on stdin and GROW_LEASE_ID, GROW_PROJECT_ID, GROW_API_URL, GROW_MCP_URL.',
-      'Without --agent it uses codex or claude, whichever is installed.',
+      'Agents: codex (`codex exec`), claude (`claude -p`), opencode (`opencode run`), pi (`pi`),',
+      'copilot (`copilot -p`), kilo (`kilo run`), or custom: --exec "<command>" gets the prompt on',
+      'stdin and GROW_LEASE_ID, GROW_PROJECT_ID, GROW_API_URL, GROW_MCP_URL. Without --agent it uses',
+      'the first installed agent in order: codex, claude, opencode, pi, copilot, kilo.',
       'Permissions (no prompts, confined to the job folder): codex runs with -s workspace-write,',
       "approval_policy='never' and the Grow tools approved; claude with --permission-mode dontAsk and",
-      'only mcp__grow__* plus Read/Edit/Write under the job folder allowed. --agent-args "<flags>"',
-      'replaces these permission flags (keep the Grow tools allowed).',
+      'only mcp__grow__* plus Read/Edit/Write under the job folder allowed; opencode and kilo with',
+      '--auto; copilot with --allow-all-tools. --agent-args "<flags>" replaces these default flags',
+      '(keep the Grow tools allowed).',
       '',
       'Effort: when the project owner chose an effort in Grow, each job starts with it: codex gets',
-      "-c model_reasoning_effort='<effort>', claude gets --effort <effort>, lowered to what the",
-      'model or installed version supports; a custom agent gets GROW_REQUESTED_EFFORT. An effort in',
+      "-c model_reasoning_effort='<effort>', claude gets --effort <effort> (lowered to what the",
+      'model or installed version supports), opencode and kilo get --variant <effort>, pi gets',
+      '--thinking <effort>, and copilot or custom agents get GROW_REQUESTED_EFFORT. An effort in',
       '--agent-args wins. Without a choice in Grow the agent uses its own effort.',
       '',
       'Swarm sub-tasks get priority; leases that are not sub-tasks use at most',
@@ -329,7 +351,8 @@ export const listenCommands: CommandDef[] = [
       },
       agent: {
         type: 'string',
-        description: 'codex, claude or custom (default: the one installed)',
+        description:
+          'codex, claude, opencode, pi, copilot, kilo or custom (default: first installed)',
       },
       exec: {
         type: 'string',
@@ -337,12 +360,13 @@ export const listenCommands: CommandDef[] = [
       },
       model: {
         type: 'string',
-        description: 'Model for codex or claude agents',
+        description:
+          'Model for built-in agents (codex, claude, opencode, pi, copilot, kilo)',
       },
       'agent-args': {
         type: 'string',
         description:
-          'Replace the default permission flags of codex or claude (one quoted string)',
+          'Replace the default permission flags of a built-in agent (one quoted string)',
       },
       workdir: {
         type: 'string',
@@ -377,9 +401,7 @@ export const listenCommands: CommandDef[] = [
       let agentArgs: string[] | undefined;
       if (agentArgsText !== undefined) {
         if (agent === 'custom')
-          throw usageError(
-            '--agent-args works only with --agent codex or claude',
-          );
+          throw usageError('--agent-args does not work with --agent custom');
         try {
           agentArgs = splitArgs(agentArgsText);
         } catch (error) {
@@ -414,7 +436,7 @@ export const listenCommands: CommandDef[] = [
         const sample = path.join(workdir, '<leaseId>');
         const plan = buildAgentPlan(agent, {
           dir: sample,
-          prompt: '',
+          prompt: '<prompt>',
           mcp,
           mcpConfigFile: path.join(sample, 'mcp.json'),
           exec,
@@ -422,6 +444,7 @@ export const listenCommands: CommandDef[] = [
           agentArgs,
           env: {},
         });
+        const promptOnStdin = Boolean(plan.stdin);
         const installed =
           agent === 'custom' ? null : await ctx.rt.runner.which(agent);
         ctx.out.result(
@@ -433,7 +456,7 @@ export const listenCommands: CommandDef[] = [
             agentFound: agent === 'custom' ? null : Boolean(installed),
             command: plan.command,
             args: plan.args,
-            promptOnStdin: true,
+            promptOnStdin,
             workdir,
             mcp,
           },
@@ -441,7 +464,7 @@ export const listenCommands: CommandDef[] = [
             [
               `Would listen on ${projectIds ? `project ${projectIds[0]}` : 'all your projects'} and run up to ${concurrency} job(s) at once.`,
               `Agent: ${agent}${agent !== 'custom' && !installed ? ' (NOT FOUND on PATH)' : ''}`,
-              `Per job: ${[plan.command, ...plan.args].join(' ')}  (prompt on stdin)`,
+              `Per job: ${[plan.command, ...plan.args].join(' ')}${promptOnStdin ? '  (prompt on stdin)' : ''}`,
               'Effort: as set in Grow for each job (none set: the agent decides)',
               `Job folders: ${workdir}`,
               'Nothing was claimed.',

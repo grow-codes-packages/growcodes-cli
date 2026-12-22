@@ -1,5 +1,5 @@
 /**
- * `growcodes connect claude|codex|antigravity`.
+ * `growcodes connect <harness>`.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +7,15 @@ import { flagBool, flagString } from '../args.js';
 import {
   connectAntigravity,
   connectClaude,
+  connectCline,
   connectCodex,
+  connectCopilot,
+  connectKilo,
+  connectOpenCode,
+  connectPi,
+  connectRoo,
+  connectWindsurf,
+  type ConnectHarness,
   type ConnectMode,
   type ConnectOptions,
   type ConnectReport,
@@ -147,7 +155,7 @@ function connectOptions(ctx: CommandContext): ConnectOptions {
  * @param connect - Connector.
  */
 function connectCommand(
-  harness: 'claude' | 'codex' | 'antigravity',
+  harness: ConnectHarness,
   summary: string,
   extraFlags: FlagSpec,
   connect: typeof connectClaude,
@@ -210,5 +218,47 @@ export const connectCommands: CommandDef[] = [
       },
     },
     connectAntigravity,
+  ),
+  connectCommand(
+    'opencode',
+    'Connect OpenCode (opencode.json + Agent Skills)',
+    {},
+    connectOpenCode,
+  ),
+  connectCommand(
+    'copilot',
+    'Connect GitHub Copilot CLI and VS Code (~/.copilot/mcp-config.json, skills)',
+    {},
+    connectCopilot,
+  ),
+  connectCommand(
+    'windsurf',
+    'Connect Windsurf (~/.codeium/windsurf: mcp_config.json, skills)',
+    {},
+    connectWindsurf,
+  ),
+  connectCommand(
+    'pi',
+    'Connect Pi (~/.pi/agent: mcp.json, skills)',
+    {},
+    connectPi,
+  ),
+  connectCommand(
+    'kilo',
+    'Connect Kilo (kilo.json + Agent Skills)',
+    {},
+    connectKilo,
+  ),
+  connectCommand(
+    'cline',
+    'Connect Cline (cline_mcp_settings.json + ~/.cline/skills)',
+    {},
+    connectCline,
+  ),
+  connectCommand(
+    'roo',
+    'Connect Roo Code (mcp_settings.json + ~/.roo/skills)',
+    {},
+    connectRoo,
   ),
 ];

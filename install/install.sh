@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://downloads.grow.codes/cli/install.sh | sh
 #
-# Install and connect an AI app in one line (claude, codex, antigravity or
-# auto = every app found on this computer):
+# Install and connect an AI app in one line (claude, codex, antigravity,
+# opencode, copilot, windsurf, pi, kilo, cline, roo or auto = every app found
+# on this computer):
 #
 #   curl -fsSL https://downloads.grow.codes/cli/install.sh | GROWCODES_SETUP=claude GROWCODES_MCP_URL=https://mcp.grc1.dev/mcp GROWCODES_API_URL=https://api.grc1.dev sh
 #
@@ -29,7 +30,8 @@
 #
 # Environment:
 #   GROWCODES_SETUP          after installing, run `growcodes setup --client <value> --yes`;
-#                            one of claude, codex, antigravity, auto (default: not run)
+#                            one of claude, codex, antigravity, opencode, copilot, windsurf,
+#                            pi, kilo, cline, roo, auto (default: not run)
 #   GROWCODES_API_URL        Grow API URL used by setup (default: the CLI's default)
 #   GROWCODES_MCP_URL        Grow MCP URL used by setup (default: the CLI's default)
 #   GROWCODES_VERSION        version to install (default: latest)
@@ -183,8 +185,8 @@ main() {
 
   SETUP=$(printf '%s' "${GROWCODES_SETUP:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' \r\n')
   case "$SETUP" in
-    '' | claude | codex | antigravity | auto) ;;
-    *) fail "GROWCODES_SETUP must be claude, codex, antigravity or auto (got '${GROWCODES_SETUP:-}')" ;;
+    '' | claude | codex | antigravity | opencode | copilot | windsurf | pi | kilo | cline | roo | auto) ;;
+    *) fail "GROWCODES_SETUP must be claude, codex, antigravity, opencode, copilot, windsurf, pi, kilo, cline, roo or auto (got '${GROWCODES_SETUP:-}')" ;;
   esac
 
   TMP=$(mktemp -d 2>/dev/null || mktemp -d -t growcodes)
@@ -278,7 +280,7 @@ main() {
       || fail "growcodes setup --client $SETUP failed (see the messages above); fix it and run: $BIN_DIR/growcodes setup --client $SETUP"
     say "done"
   elif [ "$ON_PATH" = 1 ]; then
-    printf '%s\n' "Next: growcodes setup   (connects Claude, Codex or Antigravity; add --dry-run to preview)" >&2
+    printf '%s\n' "Next: growcodes setup   (connects your installed AI apps; add --dry-run to preview)" >&2
   else
     printf '%s\n' "Next: growcodes setup   (until $BIN_DIR is on your PATH: $BIN_DIR/growcodes setup)" >&2
   fi

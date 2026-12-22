@@ -45,7 +45,7 @@ for (const [rel, sha] of Object.entries(manifest.sha256 ?? {})) {
     .digest('hex');
   if (actual !== sha) problems.push(`checksum mismatch ${rel}`);
 }
-for (const dir of ['claude', 'codex', 'antigravity']) {
+for (const dir of ['claude', 'codex', 'antigravity', 'agentskills']) {
   const base = path.join(pack, dir);
   if (!fs.existsSync(base)) continue;
   for (const entry of fs.readdirSync(base, { recursive: true }).map(String)) {

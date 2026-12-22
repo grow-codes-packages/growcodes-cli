@@ -16,7 +16,14 @@ import {
 import {
   connectAntigravity,
   connectClaude,
+  connectCline,
   connectCodex,
+  connectCopilot,
+  connectKilo,
+  connectOpenCode,
+  connectPi,
+  connectRoo,
+  connectWindsurf,
   type ConnectMode,
   type ConnectOptions,
   type ConnectReport,
@@ -86,6 +93,13 @@ const CONNECTORS: Record<
   claude: connectClaude,
   codex: connectCodex,
   antigravity: connectAntigravity,
+  opencode: connectOpenCode,
+  copilot: connectCopilot,
+  windsurf: connectWindsurf,
+  pi: connectPi,
+  kilo: connectKilo,
+  cline: connectCline,
+  roo: connectRoo,
 };
 
 /**
@@ -100,7 +114,9 @@ export function parseClientChoice(value: string | undefined): ClientChoice {
     (SETUP_CLIENTS as readonly string[]).includes(choice)
   )
     return choice as ClientChoice;
-  throw usageError('--client must be claude, codex, antigravity or auto');
+  throw usageError(
+    `--client must be one of: ${[...SETUP_CLIENTS, 'auto'].join(', ')}`,
+  );
 }
 
 /**
@@ -130,7 +146,7 @@ export function selectClients(
   const found = detected.filter((app) => app.detected).map((app) => app.client);
   if (found.length === 0)
     throw new CliError(
-      'No Claude, Codex or Antigravity configuration found on this machine. Pass --client claude, codex or antigravity.',
+      `No supported AI app configuration found on this machine. Pass --client with one of: ${SETUP_CLIENTS.join(', ')}.`,
       'no_client_detected',
       EXIT_CODES.usage,
     );
@@ -153,6 +169,15 @@ export function nextSteps(
     codex: 'Codex (start a new session)',
     antigravity:
       'Antigravity (quit and reopen it; if it asks, click Authenticate next to grow in Plugins → Installed → MCP Servers)',
+    opencode:
+      'OpenCode (start a new session; run `opencode mcp auth grow` in remote mode)',
+    copilot:
+      'GitHub Copilot (start a new Copilot CLI session or reload VS Code)',
+    windsurf: 'Windsurf (quit and reopen Windsurf)',
+    pi: 'Pi (start a new session; ensure `pi-mcp-adapter` is installed)',
+    kilo: 'Kilo (start a new session)',
+    cline: 'Cline (reload VS Code or reopen the Cline panel)',
+    roo: 'Roo Code (reload VS Code or reopen the Roo Code panel)',
   };
   const steps = plan.clients.map(
     (client) => `Restart ${names[client]} so it loads the Grow skills.`,
@@ -231,8 +256,7 @@ export async function askYesNo(
 const SETUP_FLAGS: FlagSpec = {
   client: {
     type: 'string',
-    description:
-      'claude, codex, antigravity, or auto (default: every app found by its config folder)',
+    description: `${SETUP_CLIENTS.join(', ')}, or auto (default: every app found by its config folder)`,
   },
   mode: {
     type: 'string',
@@ -358,7 +382,7 @@ export const setupCommands: CommandDef[] = [
     summary:
       'Set up the CLI for a Grow environment and connect your AI apps (MCP + skills), then run doctor',
     usage:
-      'setup [--api-url <url>] [--mcp-url <url>] [--client claude|codex|antigravity|auto] [--yes] [--dry-run] [--json]',
+      'setup [--api-url <url>] [--mcp-url <url>] [--client <app>|auto] [--yes] [--dry-run] [--json]',
     flags: SETUP_FLAGS,
     details: [
       'Saves --api-url and --mcp-url in config.json, runs `growcodes connect` for each app',

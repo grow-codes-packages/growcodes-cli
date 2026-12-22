@@ -18,12 +18,31 @@ export const HARNESS_CLIENT_KINDS = [
   'claude',
   'codex',
   'antigravity',
+  'opencode',
+  'copilot',
+  'windsurf',
+  'pi',
+  'kilo',
+  'cline',
+  'roo',
   'cli',
   'other',
 ] as const;
 
 /** One recognised harness client kind. */
 export type HarnessClientKind = (typeof HARNESS_CLIENT_KINDS)[number];
+
+/**
+ * Custom URL schemes of known harness apps that may be used as OAuth redirect
+ * URIs besides `https:` and loopback `http:` (RFC 8252 private-use schemes).
+ */
+export const HARNESS_KNOWN_CUSTOM_REDIRECT_SCHEMES = [
+  'antigravity:',
+  'cursor:',
+  'vscode:',
+  'vscode-insiders:',
+  'windsurf:',
+] as const;
 
 /** Who runs the AI Agent nodes of a project's workflows. */
 export type HarnessExecutorMode = 'grow' | 'harness';

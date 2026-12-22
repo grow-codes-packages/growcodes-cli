@@ -144,10 +144,35 @@
         "antigravity/.agents/skills/grow-work-next-step/SKILL.md",
         "antigravity/mcp_config.json"
       ]
+    },
+    "agentskills": {
+      "root": "agentskills",
+      "files": [
+        "agentskills/skills/grow-brainstorm-specification/SKILL.md",
+        "agentskills/skills/grow-database-design/SKILL.md",
+        "agentskills/skills/grow-frontend-design/SKILL.md",
+        "agentskills/skills/grow-implement-code/SKILL.md",
+        "agentskills/skills/grow-prepare-harness/SKILL.md",
+        "agentskills/skills/grow-project-basics/SKILL.md",
+        "agentskills/skills/grow-safety/SKILL.md",
+        "agentskills/skills/grow-stack-ops/SKILL.md",
+        "agentskills/skills/grow-system-design/SKILL.md",
+        "agentskills/skills/grow-work-next-step/SKILL.md"
+      ]
     }
   },
   "sha256": {
     ".claude-plugin/marketplace.json": "efe43c97c2ac556ad3701c96e160f96d03e93f80648dd26bf633ef75636256e8",
+    "agentskills/skills/grow-brainstorm-specification/SKILL.md": "91d66afa17d4a6a96c02685cd182eb446964b8310cc6b61cf9e5ca320539384f",
+    "agentskills/skills/grow-database-design/SKILL.md": "7e5cff97f8dc34fd857988d6c4bc416e71f2074179b0b5e9dde423278275e620",
+    "agentskills/skills/grow-frontend-design/SKILL.md": "a516186b8e8ce636c3d0deccfdf5c7022bf2a59e2c687036f45236ff55b7198f",
+    "agentskills/skills/grow-implement-code/SKILL.md": "d772e950f006d12ad8b200564fb89b3420792c0c8ffcd4ffda49a440b4d5e237",
+    "agentskills/skills/grow-prepare-harness/SKILL.md": "2742b907c6159b735d2db2489954b6248ecc913d0ff53a7afe239d948192fd5d",
+    "agentskills/skills/grow-project-basics/SKILL.md": "17f3a7b68fd26056af6d2905298f70b960805b4089dc7e10a29cf35df96405b8",
+    "agentskills/skills/grow-safety/SKILL.md": "5c324072c61b1693d55528db7741ee32078721b0de59857f9dfbba73d6e4f79f",
+    "agentskills/skills/grow-stack-ops/SKILL.md": "c06df71b977063b76d971b83e817019657430b3cd5b54da7cc64211d2332a1f6",
+    "agentskills/skills/grow-system-design/SKILL.md": "f40867c7f406d7c2652a42641906f50ba26b89134ea854b9cba5c70fccb42998",
+    "agentskills/skills/grow-work-next-step/SKILL.md": "62c76f8ecf2ec19c9933beb7de84890c514b8f8800eb93d725bbb016cb3982ab",
     "antigravity/.agents/rules/grow-safety.md": "8826df90738e19c6ee6a34234f314856e23768d3d424940fdfc2fcd04cd72213",
     "antigravity/.agents/skills/grow-brainstorm-specification/SKILL.md": "c417aea831834fe64e8f3308ef3fe071d722d096b855f3e128bb973da3d6e1fe",
     "antigravity/.agents/skills/grow-database-design/SKILL.md": "b11e00868be624cc4bb34e227470a767ff45c27bf1efe7326f04e59fc581dc25",

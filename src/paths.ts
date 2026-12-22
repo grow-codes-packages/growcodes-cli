@@ -34,6 +34,37 @@ export interface HarnessPaths {
   /** Pre-2.0 Antigravity locations, no longer read by the Antigravity App. */
   antigravityLegacyMcpConfig: string;
   antigravityLegacyWorkflowsDir: string;
+  /** OpenCode config dir (`$XDG_CONFIG_HOME/opencode` or `~/.config/opencode` on POSIX; `%APPDATA%\opencode` on Windows). */
+  opencodeConfigDir: string;
+  opencodeConfig: string;
+  opencodeSkillsDir: string;
+  /** GitHub Copilot CLI home (`~/.copilot`). */
+  copilotHome: string;
+  copilotMcpConfig: string;
+  copilotSkillsDir: string;
+  /** VS Code user settings directory (`Code/User` under the OS app config root). */
+  vscodeUserDir: string;
+  vscodeMcpConfig: string;
+  /** Windsurf config dir (`~/.codeium/windsurf` on POSIX; `%APPDATA%\codeium\windsurf` on Windows). */
+  windsurfConfigDir: string;
+  windsurfMcpConfig: string;
+  windsurfSkillsDir: string;
+  /** Pi agent home (`~/.pi/agent`). */
+  piHome: string;
+  piMcpConfig: string;
+  piSkillsDir: string;
+  /** Kilo config dir (`$XDG_CONFIG_HOME/kilo` or `~/.config/kilo` on POSIX; `%APPDATA%\kilo` on Windows). */
+  kiloConfigDir: string;
+  kiloConfig: string;
+  kiloSkillsDir: string;
+  /** Cline VS Code extension settings dir and global skills dir. */
+  clineStorageDir: string;
+  clineMcpConfig: string;
+  clineSkillsDir: string;
+  /** Roo Code VS Code extension settings dir and global skills dir. */
+  rooStorageDir: string;
+  rooMcpConfig: string;
+  rooSkillsDir: string;
 }
 
 /**
@@ -66,6 +97,18 @@ export function appConfigRoot(p: PathEnv): string {
   if (p.platform === 'darwin') {
     return join(p.homedir, 'Library', 'Application Support');
   }
+  return p.env.XDG_CONFIG_HOME || join(p.homedir, '.config');
+}
+
+/**
+ * XDG-style config root used by cross-platform CLI harnesses (OpenCode, Kilo):
+ * `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` or `~/.config` on Linux and macOS.
+ *
+ * @param p - Path inputs.
+ */
+function xdgConfigRoot(p: PathEnv): string {
+  if (p.platform === 'win32') return appConfigRoot(p);
+  const join = pathFor(p.platform).join;
   return p.env.XDG_CONFIG_HOME || join(p.homedir, '.config');
 }
 
@@ -115,6 +158,27 @@ export function harnessPaths(
   const gemini = join(p.homedir, '.gemini');
   const antigravityConfig = join(gemini, 'config');
   const antigravityLegacy = join(gemini, 'antigravity');
+  const opencodeConfigDir = join(xdgConfigRoot(p), 'opencode');
+  const copilotHome = join(p.homedir, '.copilot');
+  const vscodeUserDir = join(appConfigRoot(p), 'Code', 'User');
+  const windsurfConfigDir =
+    p.platform === 'win32'
+      ? join(appConfigRoot(p), 'codeium', 'windsurf')
+      : join(p.homedir, '.codeium', 'windsurf');
+  const piHome = join(p.homedir, '.pi', 'agent');
+  const kiloConfigDir = join(xdgConfigRoot(p), 'kilo');
+  const clineStorageDir = join(
+    vscodeUserDir,
+    'globalStorage',
+    'saoudrizwan.claude-dev',
+    'settings',
+  );
+  const rooStorageDir = join(
+    vscodeUserDir,
+    'globalStorage',
+    'rooveterinaryinc.roo-cline',
+    'settings',
+  );
   return {
     claudeDesktopConfig: claudeDesktopConfigPath(p, msixRoamingDir),
     claudeHome,
@@ -134,5 +198,28 @@ export function harnessPaths(
     antigravityLegacyRulesFile: join(gemini, 'GEMINI.md'),
     antigravityLegacyMcpConfig: join(antigravityLegacy, 'mcp_config.json'),
     antigravityLegacyWorkflowsDir: join(antigravityLegacy, 'global_workflows'),
+    opencodeConfigDir,
+    opencodeConfig: join(opencodeConfigDir, 'opencode.json'),
+    opencodeSkillsDir: join(opencodeConfigDir, 'skills'),
+    copilotHome,
+    copilotMcpConfig: join(copilotHome, 'mcp-config.json'),
+    copilotSkillsDir: join(copilotHome, 'skills'),
+    vscodeUserDir,
+    vscodeMcpConfig: join(vscodeUserDir, 'mcp.json'),
+    windsurfConfigDir,
+    windsurfMcpConfig: join(windsurfConfigDir, 'mcp_config.json'),
+    windsurfSkillsDir: join(windsurfConfigDir, 'skills'),
+    piHome,
+    piMcpConfig: join(piHome, 'mcp.json'),
+    piSkillsDir: join(piHome, 'skills'),
+    kiloConfigDir,
+    kiloConfig: join(kiloConfigDir, 'kilo.json'),
+    kiloSkillsDir: join(kiloConfigDir, 'skills'),
+    clineStorageDir,
+    clineMcpConfig: join(clineStorageDir, 'cline_mcp_settings.json'),
+    clineSkillsDir: join(p.homedir, '.cline', 'skills'),
+    rooStorageDir,
+    rooMcpConfig: join(rooStorageDir, 'mcp_settings.json'),
+    rooSkillsDir: join(p.homedir, '.roo', 'skills'),
   };
 }
