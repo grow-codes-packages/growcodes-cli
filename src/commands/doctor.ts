@@ -135,18 +135,46 @@ async function probeMcp(ctx: CommandContext): Promise<ProbeResult> {
  * Extracts the proxy command configured for `grow` in a harness config.
  *
  * @param file - Config file.
- * @param kind - json or toml.
+ * @param kind - Config format (`json`, `json-servers`, `opencode` or `toml`).
  */
 async function configuredCommand(
   file: string,
-  kind: 'json' | 'toml',
+  kind: 'json' | 'json-servers' | 'opencode' | 'toml',
 ): Promise<{ present: boolean; command: string | null }> {
-  if (kind === 'json') {
+  if (kind === 'json' || kind === 'json-servers') {
     const doc = await readJsonObject(file).catch(() => null);
+    const key = kind === 'json-servers' ? 'servers' : 'mcpServers';
     const entry = (
-      doc?.mcpServers as Record<string, { command?: string }> | undefined
+      doc?.[key] as Record<string, { command?: unknown }> | undefined
     )?.[MCP_SERVER_NAME];
-    return { present: Boolean(entry), command: entry?.command ?? null };
+    return {
+      present: Boolean(entry),
+      command: typeof entry?.command === 'string' ? entry.command : null,
+    };
+  }
+  if (kind === 'opencode') {
+    const doc = await readJsonObject(file).catch(() => null);
+    const mcp = doc?.mcp as Record<string, unknown> | undefined;
+    if (!mcp || typeof mcp !== 'object' || Array.isArray(mcp)) {
+      return { present: false, command: null };
+    }
+    const nested = mcp.servers as Record<string, unknown> | undefined;
+    const raw =
+      mcp[MCP_SERVER_NAME] ??
+      (nested && typeof nested === 'object' && !Array.isArray(nested)
+        ? nested[MCP_SERVER_NAME]
+        : undefined);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { present: false, command: null };
+    }
+    const cmd = (raw as { command?: unknown }).command;
+    const command =
+      Array.isArray(cmd) && typeof cmd[0] === 'string'
+        ? cmd[0]
+        : typeof cmd === 'string'
+          ? cmd
+          : null;
+    return { present: true, command };
   }
   const text = (await readTextIfExists(file)) ?? '';
   const start = text.search(
@@ -259,6 +287,19 @@ export async function runDoctor(ctx: CommandContext): Promise<DoctorReport> {
   );
 
   const paths = await harnessPathsFor(ctx.rt);
+  const pack = await locatePack(ctx.rt.packageRoot).catch(() => null);
+  const bundled = pack?.manifest.version ?? null;
+  const apps: DoctorApp[] = (await inspectApps(ctx.rt, paths)).map((app) => ({
+    ...app,
+    skillsUpToDate:
+      app.skillsVersion === null
+        ? null
+        : bundled === null || compareVersions(app.skillsVersion, bundled) >= 0,
+  }));
+  const detectedClients = new Set(
+    apps.filter((app) => app.detected).map((app) => app.client),
+  );
+
   for (const [name, file, kind] of [
     ['claude desktop', paths.claudeDesktopConfig, 'json'],
     ['codex', paths.codexConfig, 'toml'],
@@ -286,15 +327,50 @@ export async function runDoctor(ctx: CommandContext): Promise<DoctorReport> {
     }
   }
 
-  const pack = await locatePack(ctx.rt.packageRoot).catch(() => null);
-  const bundled = pack?.manifest.version ?? null;
-  const apps: DoctorApp[] = (await inspectApps(ctx.rt, paths)).map((app) => ({
-    ...app,
-    skillsUpToDate:
-      app.skillsVersion === null
-        ? null
-        : bundled === null || compareVersions(app.skillsVersion, bundled) >= 0,
-  }));
+  for (const [client, candidates] of [
+    ['opencode', [[paths.opencodeConfig, 'opencode']]],
+    [
+      'copilot',
+      [
+        [paths.copilotMcpConfig, 'json'],
+        [paths.vscodeMcpConfig, 'json-servers'],
+      ],
+    ],
+    ['windsurf', [[paths.windsurfMcpConfig, 'json']]],
+    ['pi', [[paths.piMcpConfig, 'json']]],
+    ['kilo', [[paths.kiloConfig, 'opencode']]],
+    ['cline', [[paths.clineMcpConfig, 'json']]],
+    ['roo', [[paths.rooMcpConfig, 'json']]],
+  ] as const) {
+    let foundFile: string | null = null;
+    let foundCommand: string | null = null;
+    for (const [file, kind] of candidates) {
+      const res = await configuredCommand(file, kind);
+      if (res.present) {
+        foundFile = file;
+        foundCommand = res.command;
+        break;
+      }
+    }
+    if (foundFile) {
+      if (
+        foundCommand &&
+        path.isAbsolute(foundCommand) &&
+        !(await pathExists(foundCommand))
+      ) {
+        add(
+          client,
+          'fail',
+          `configured command is missing: ${foundCommand} (re-run growcodes connect ${client})`,
+        );
+      } else {
+        add(client, 'ok', foundFile);
+      }
+    } else if (detectedClients.has(client)) {
+      add(client, 'warn', `not connected (growcodes connect ${client})`);
+    }
+  }
+
   for (const app of apps.filter((entry) => entry.detected)) {
     if (app.skillsVersion === null)
       add(

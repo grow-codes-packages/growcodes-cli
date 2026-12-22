@@ -66,37 +66,62 @@ export function fitEffort(
   );
 }
 
+/** Built-in agents supported by effort helpers. */
+export type EffortAgent =
+  'codex' | 'claude' | 'opencode' | 'pi' | 'copilot' | 'kilo';
+
 /**
  * Command-line arguments that set the effort.
  *
- * @param agent - codex or claude.
+ * @param agent - Built-in agent kind.
  * @param effort - Level.
  */
-export function effortArgs(
-  agent: 'codex' | 'claude',
-  effort: EffortLevel,
-): string[] {
-  return agent === 'codex'
-    ? ['-c', `model_reasoning_effort='${effort}'`]
-    : ['--effort', effort];
+export function effortArgs(agent: EffortAgent, effort: EffortLevel): string[] {
+  switch (agent) {
+    case 'codex':
+      return ['-c', `model_reasoning_effort='${effort}'`];
+    case 'claude':
+      return ['--effort', effort];
+    case 'opencode':
+    case 'kilo':
+      return ['--variant', effort];
+    case 'pi':
+      return ['--thinking', effort];
+    case 'copilot':
+      return [];
+  }
 }
 
 /**
  * Whether the user's own `--agent-args` choose an effort.
  *
- * @param agent - codex or claude.
+ * @param agent - Built-in agent kind.
  * @param args - Parsed `--agent-args`.
  */
 export function argsSetEffort(
-  agent: 'codex' | 'claude',
+  agent: EffortAgent,
   args: readonly string[] | undefined,
 ): boolean {
-  const pattern =
-    agent === 'codex'
-      ? /(^|[^\w])model_reasoning_effort["']?\s*=/
-      : /^--effort(=|$)|\beffortLevel\b|\bCLAUDE_CODE_EFFORT_LEVEL\b/;
-  // `-cmodel_reasoning_effort=x`: the short flag may be glued to its value.
-  return (args ?? []).some((arg) => pattern.test(arg.replace(/^-c(?=\w)/, '')));
+  if (!args?.length) return false;
+  switch (agent) {
+    case 'codex': {
+      const pattern = /(^|[^\w])model_reasoning_effort["']?\s*=/;
+      // `-cmodel_reasoning_effort=x`: the short flag may be glued to its value.
+      return args.some((arg) => pattern.test(arg.replace(/^-c(?=\w)/, '')));
+    }
+    case 'claude': {
+      const pattern =
+        /^--effort(=|$)|\beffortLevel\b|\bCLAUDE_CODE_EFFORT_LEVEL\b/;
+      return args.some((arg) => pattern.test(arg));
+    }
+    case 'opencode':
+    case 'kilo':
+      return args.some((arg) => /^--variant(=|$)/.test(arg));
+    case 'pi':
+      return args.some((arg) => /^--thinking(=|$)/.test(arg));
+    case 'copilot':
+      return false;
+  }
 }
 
 /**

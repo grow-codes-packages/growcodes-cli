@@ -10,7 +10,7 @@ import { CliError, EXIT_CODES } from '../errors.js';
 import { pathExists, readJsonObject } from '../fs-utils.js';
 
 /** Harness keys in the manifest. */
-export type PackHarness = 'claude' | 'codex' | 'antigravity';
+export type PackHarness = 'claude' | 'codex' | 'antigravity' | 'agentskills';
 
 /** Parsed manifest.json (only the fields the CLI uses). */
 export interface PackManifest {

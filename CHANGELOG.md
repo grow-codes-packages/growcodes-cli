@@ -6,6 +6,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Added
+
+- Support for seven additional external AI harnesses across `growcodes connect`, `growcodes setup`, `growcodes doctor`, and the installers (`GROWCODES_SETUP`): **OpenCode** (`opencode`), **VS Code & GitHub Copilot** (`copilot`), **Windsurf** (`windsurf`), **Pi Harness** (`pi`), **Kilo Code** (`kilo`), **Cline** (`cline`), and **Roo Code** (`roo`).
+- Shared `agentskills` (`SKILL.md`) skills pack layout (`skills/agentskills/skills/<name>/SKILL.md`) installed automatically by `growcodes connect` / `setup` for the new harnesses.
+- `growcodes listen` headless local worker runners and effort mapping for **OpenCode** (`--variant`), **Pi Harness** (`--thinking`), **GitHub Copilot CLI** (`GROW_REQUESTED_EFFORT`), and **Kilo CLI** (`--variant`), plus per-job `opencode.json`, `kilo.json`, and `.pi/mcp.json` files and JSONL final-message parsing.
+- Synced `HARNESS_CLIENT_KINDS` and `HARNESS_KNOWN_CUSTOM_REDIRECT_SCHEMES` with the Platform harness contract (`GRO-2076`).
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

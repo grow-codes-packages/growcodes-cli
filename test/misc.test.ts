@@ -251,6 +251,13 @@ describe('update and doctor commands', () => {
       'claude',
       'codex',
       'antigravity',
+      'opencode',
+      'copilot',
+      'windsurf',
+      'pi',
+      'kilo',
+      'cline',
+      'roo',
     ]);
     expect(report.apps.every((a: { detected: boolean }) => !a.detected)).toBe(
       true,

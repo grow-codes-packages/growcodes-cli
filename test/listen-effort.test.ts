@@ -11,6 +11,7 @@ import {
   claudeEffortLevels,
   codexEffortLevels,
   codexModel,
+  effortArgs,
   fitEffort,
   mapRequestedEffort,
 } from '../src/listen/effort.js';
@@ -90,11 +91,147 @@ describe('effort on the agent command line', () => {
     expect(plan).toMatchObject({ effort: 'max', requestedEffort: 'max' });
   });
 
-  it.each(['codex', 'claude'] as const)(
+  it('opencode, kilo, pi and copilot handle requested effort properly', () => {
+    const opencode = buildAgentPlan('opencode', {
+      ...common,
+      requestedEffort: 'high',
+    });
+    expect(opencode.args).toEqual([
+      'run',
+      '--format',
+      'json',
+      '--variant',
+      'high',
+      '--auto',
+      '--',
+      'PROMPT',
+    ]);
+    expect(opencode.env).toMatchObject({
+      GROW_LEASE_ID: 'L1',
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+    });
+    expect(opencode).toMatchObject({
+      effort: 'high',
+      requestedEffort: 'high',
+      stdin: '',
+    });
+
+    const kilo = buildAgentPlan('kilo', {
+      ...common,
+      requestedEffort: 'xhigh',
+    });
+    expect(kilo.args).toEqual([
+      'run',
+      '--format',
+      'json',
+      '--variant',
+      'xhigh',
+      '--auto',
+      '--',
+      'PROMPT',
+    ]);
+    expect(kilo).toMatchObject({
+      effort: 'xhigh',
+      requestedEffort: 'xhigh',
+      stdin: '',
+    });
+
+    const pi = buildAgentPlan('pi', {
+      ...common,
+      requestedEffort: 'ultra',
+    });
+    expect(pi.args).toEqual([
+      '--mode',
+      'json',
+      '--thinking',
+      'max',
+      '--',
+      'PROMPT',
+    ]);
+    expect(pi).toMatchObject({
+      effort: 'max',
+      requestedEffort: 'max',
+      stdin: '',
+    });
+
+    const copilot = buildAgentPlan('copilot', {
+      ...common,
+      env: { GROW_LEASE_ID: 'L1', GROW_REQUESTED_EFFORT: 'stale' },
+      requestedEffort: 'minimal',
+    });
+    expect(copilot.args).toEqual([
+      '-p',
+      'PROMPT',
+      '--additional-mcp-config',
+      '/w/L1/mcp.json',
+      '--allow-all-tools',
+    ]);
+    expect(copilot.env).toEqual({
+      GROW_LEASE_ID: 'L1',
+      GROW_REQUESTED_EFFORT: 'low',
+    });
+    expect(copilot).toMatchObject({
+      effort: null,
+      requestedEffort: 'low',
+      stdin: '',
+    });
+    for (const value of [null, undefined, ...HOSTILE]) {
+      const plan = buildAgentPlan('copilot', {
+        ...common,
+        env: { GROW_LEASE_ID: 'L1', GROW_REQUESTED_EFFORT: 'stale' },
+        requestedEffort: value,
+      });
+      expect(plan.env).toEqual({ GROW_LEASE_ID: 'L1' });
+      expect(plan).toMatchObject({ effort: null, requestedEffort: null });
+    }
+  });
+
+  it('builds effortArgs and detects argsSetEffort for opencode, pi, kilo and copilot', () => {
+    expect(effortArgs('opencode', 'high')).toEqual(['--variant', 'high']);
+    expect(effortArgs('kilo', 'medium')).toEqual(['--variant', 'medium']);
+    expect(effortArgs('pi', 'xhigh')).toEqual(['--thinking', 'xhigh']);
+    expect(effortArgs('copilot', 'high')).toEqual([]);
+
+    for (const agent of ['opencode', 'kilo'] as const) {
+      expect(argsSetEffort(agent, ['--variant', 'low'])).toBe(true);
+      expect(argsSetEffort(agent, ['--variant=high'])).toBe(true);
+      expect(argsSetEffort(agent, ['--variant-other', 'low'])).toBe(false);
+      expect(argsSetEffort(agent, ['--auto'])).toBe(false);
+      expect(argsSetEffort(agent, undefined)).toBe(false);
+      const override = buildAgentPlan(agent, {
+        ...common,
+        requestedEffort: 'high',
+        agentArgs: ['--variant', 'low'],
+      });
+      expect(override.args.filter((a) => a === '--variant')).toHaveLength(1);
+      expect(override).toMatchObject({ effort: null, requestedEffort: 'high' });
+    }
+
+    expect(argsSetEffort('pi', ['--thinking', 'low'])).toBe(true);
+    expect(argsSetEffort('pi', ['--thinking=max'])).toBe(true);
+    expect(argsSetEffort('pi', ['--thinking-budget', '100'])).toBe(false);
+    expect(argsSetEffort('pi', ['--no-tools'])).toBe(false);
+    expect(argsSetEffort('pi', undefined)).toBe(false);
+    const piOverride = buildAgentPlan('pi', {
+      ...common,
+      requestedEffort: 'high',
+      agentArgs: ['--thinking=low'],
+    });
+    expect(piOverride.args.filter((a) => a.startsWith('--thinking'))).toEqual([
+      '--thinking=low',
+    ]);
+    expect(piOverride).toMatchObject({ effort: null, requestedEffort: 'high' });
+
+    expect(argsSetEffort('copilot', ['--allow-all-tools'])).toBe(false);
+    expect(argsSetEffort('copilot', ['--effort', 'low'])).toBe(false);
+    expect(argsSetEffort('copilot', undefined)).toBe(false);
+  });
+
+  it.each(['codex', 'claude', 'opencode', 'pi', 'kilo'] as const)(
     '%s: no, unknown or hostile effort starts exactly the same process as before',
     (agent) => {
       const before = buildAgentPlan(agent, common);
-      expect(before.args.join(' ')).not.toMatch(/effort/);
+      expect(before.args.join(' ')).not.toMatch(/effort|variant|thinking/);
       expect(before).toMatchObject({ effort: null, requestedEffort: null });
       for (const requestedEffort of [null, undefined, ...HOSTILE])
         expect(buildAgentPlan(agent, { ...common, requestedEffort })).toEqual(

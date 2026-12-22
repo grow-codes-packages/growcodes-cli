@@ -1,7 +1,8 @@
 /**
  * Local agents that `growcodes listen` starts, one per claimed lease: the
- * prompt they get, the command line for Codex, Claude Code or a custom
- * command, the per-lease working directory, and the process spawner.
+ * prompt they get, the command line for Codex, Claude Code, OpenCode, Pi,
+ * GitHub Copilot, Kilo Code or a custom command, the per-lease working
+ * directory, and the process spawner.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -23,10 +24,35 @@ import {
 } from './effort.js';
 
 /** Agents `growcodes listen` can start. */
-export const LISTEN_AGENTS = ['codex', 'claude', 'custom'] as const;
+export const LISTEN_AGENTS = [
+  'codex',
+  'claude',
+  'opencode',
+  'pi',
+  'copilot',
+  'kilo',
+  'custom',
+] as const;
 
 /** One agent kind. */
 export type ListenAgent = (typeof LISTEN_AGENTS)[number];
+
+/** Maximum prompt length passed directly as a CLI argument before using PROMPT.md. */
+export const MAX_ARG_PROMPT = 100_000;
+
+/** Prompt argument used when the full prompt exceeds {@link MAX_ARG_PROMPT}. */
+const PROMPT_FILE_FALLBACK =
+  'Read PROMPT.md in the current directory and follow it.';
+
+/**
+ * Prompt value for CLI-argument-based agents; falls back to PROMPT.md when
+ * the prompt is larger than {@link MAX_ARG_PROMPT}.
+ *
+ * @param prompt - Full prompt text.
+ */
+function argPrompt(prompt: string): string {
+  return prompt.length > MAX_ARG_PROMPT ? PROMPT_FILE_FALLBACK : prompt;
+}
 
 /** How to start the Grow MCP proxy (`growcodes mcp`) for a child agent. */
 export interface McpLaunch {
@@ -43,17 +69,17 @@ export interface AgentPlan {
   args: string[];
   /** Run through the system shell (custom `--exec` command lines). */
   shell: boolean;
-  /** Text written to the child's stdin (the prompt). */
+  /** Text written to the child's stdin (the prompt, or empty for arg-based agents). */
   stdin: string;
   cwd: string;
   env: Record<string, string>;
   /** Effort Grow asked for (a known level), or null. */
   requestedEffort: EffortLevel | null;
-  /** Effort passed to codex or claude on the command line, or null. */
+  /** Effort passed to the agent on the command line, or null. */
   effort: EffortLevel | null;
 }
 
-/** Environment variable that tells a custom agent the requested effort. */
+/** Environment variable that tells custom or Copilot agents the requested effort. */
 export const REQUESTED_EFFORT_ENV = 'GROW_REQUESTED_EFFORT';
 
 /** Claude Code reads its effort from here first, before `--effort`. */
@@ -169,33 +195,46 @@ export function buildLeasePrompt(
  * - claude: `--allowedTools` the Grow MCP tools plus Read/Edit/Write under the
  *   job folder, and `--permission-mode dontAsk` (everything else is denied
  *   without a prompt).
+ * - opencode / kilo: `--auto`.
+ * - pi: none (`[]`).
+ * - copilot: `--allow-all-tools`.
  *
- * @param agent - codex or claude.
+ * @param agent - Built-in agent kind.
  * @param dir - Job folder.
  */
 export function defaultAgentArgs(
   agent: Exclude<ListenAgent, 'custom'>,
   dir: string,
 ): string[] {
-  if (agent === 'codex')
-    return [
-      '-s',
-      'workspace-write',
-      '-c',
-      "approval_policy='never'",
-      '-c',
-      // Inline table: a dotted key breaks when the folder path has a dot.
-      `projects={ ${tomlString(dir)} = { trust_level = "trusted" } }`,
-    ];
-  return [
-    '--allowedTools',
-    `mcp__${MCP_SERVER_NAME}__*`,
-    'Read(./**)',
-    'Edit(./**)',
-    'Write(./**)',
-    '--permission-mode',
-    'dontAsk',
-  ];
+  switch (agent) {
+    case 'codex':
+      return [
+        '-s',
+        'workspace-write',
+        '-c',
+        "approval_policy='never'",
+        '-c',
+        // Inline table: a dotted key breaks when the folder path has a dot.
+        `projects={ ${tomlString(dir)} = { trust_level = "trusted" } }`,
+      ];
+    case 'claude':
+      return [
+        '--allowedTools',
+        `mcp__${MCP_SERVER_NAME}__*`,
+        'Read(./**)',
+        'Edit(./**)',
+        'Write(./**)',
+        '--permission-mode',
+        'dontAsk',
+      ];
+    case 'opencode':
+    case 'kilo':
+      return ['--auto'];
+    case 'pi':
+      return [];
+    case 'copilot':
+      return ['--allow-all-tools'];
+  }
 }
 
 /**
@@ -239,9 +278,10 @@ export function splitArgs(text: string): string[] {
 /**
  * Builds the child process for a lease.
  *
- * The requested effort becomes a flag for codex and claude, placed before the
- * user's `--agent-args`; when those set an effort themselves, nothing is added
- * or removed. A custom agent gets it in `GROW_REQUESTED_EFFORT`.
+ * The requested effort becomes a flag for codex, claude, opencode, pi and kilo,
+ * placed before the user's `--agent-args`; when those set an effort themselves,
+ * nothing is added or removed. Copilot and custom agents get it in
+ * `GROW_REQUESTED_EFFORT`.
  *
  * @param agent - Agent kind.
  * @param options - Working directory, prompt, MCP launch, custom command, environment.
@@ -255,7 +295,7 @@ export function buildAgentPlan(
     mcpConfigFile: string;
     exec?: string;
     model?: string;
-    /** Replaces {@link defaultAgentArgs} (codex, claude). */
+    /** Replaces {@link defaultAgentArgs} for built-in agents. */
     agentArgs?: string[];
     /** `requestedEffort` of the instructions, as the server sent it. */
     requestedEffort?: unknown;
@@ -285,6 +325,27 @@ export function buildAgentPlan(
         ...withoutEnv(options.env, REQUESTED_EFFORT_ENV),
         ...(requestedEffort ? { [REQUESTED_EFFORT_ENV]: requestedEffort } : {}),
       },
+    };
+  }
+  if (agent === 'copilot') {
+    const promptArg = argPrompt(options.prompt);
+    return {
+      ...base,
+      stdin: '',
+      command: 'copilot',
+      shell: false,
+      env: {
+        ...withoutEnv(options.env, REQUESTED_EFFORT_ENV),
+        ...(requestedEffort ? { [REQUESTED_EFFORT_ENV]: requestedEffort } : {}),
+      },
+      args: [
+        '-p',
+        promptArg,
+        '--additional-mcp-config',
+        options.mcpConfigFile,
+        ...(options.agentArgs ?? defaultAgentArgs('copilot', options.dir)),
+        ...(options.model ? ['--model', options.model] : []),
+      ],
     };
   }
   const effort =
@@ -319,6 +380,68 @@ export function buildAgentPlan(
         ...(options.model ? ['-m', options.model] : []),
         // The prompt is read from stdin.
         '-',
+      ],
+    };
+  }
+  if (agent === 'opencode') {
+    const promptArg = argPrompt(options.prompt);
+    return {
+      ...base,
+      effort,
+      stdin: '',
+      command: 'opencode',
+      shell: false,
+      env: { ...options.env, OPENCODE_DISABLE_AUTOUPDATE: '1' },
+      args: [
+        'run',
+        '--format',
+        'json',
+        ...effortFlag,
+        ...(options.agentArgs ?? defaultAgentArgs('opencode', options.dir)),
+        ...(options.model ? ['--model', options.model] : []),
+        '--',
+        promptArg,
+      ],
+    };
+  }
+  if (agent === 'pi') {
+    const promptArg = argPrompt(options.prompt);
+    return {
+      ...base,
+      effort,
+      stdin: '',
+      command: 'pi',
+      shell: false,
+      env: { ...options.env },
+      args: [
+        '--mode',
+        'json',
+        ...effortFlag,
+        ...(options.agentArgs ?? defaultAgentArgs('pi', options.dir)),
+        ...(options.model ? ['--model', options.model] : []),
+        '--',
+        promptArg,
+      ],
+    };
+  }
+  if (agent === 'kilo') {
+    const promptArg = argPrompt(options.prompt);
+    return {
+      ...base,
+      effort,
+      stdin: '',
+      command: 'kilo',
+      shell: false,
+      env: { ...options.env },
+      args: [
+        'run',
+        '--format',
+        'json',
+        ...effortFlag,
+        ...(options.agentArgs ?? defaultAgentArgs('kilo', options.dir)),
+        ...(options.model ? ['--model', options.model] : []),
+        '--',
+        promptArg,
       ],
     };
   }
@@ -364,8 +487,9 @@ export const MCP_FORWARDED_ENV: readonly string[] = [
 
 /**
  * Pulls the agent's final answer out of its log: the last `agent_message`
- * of `codex exec --json`, or the `result` of Claude's stream-json. Used when
- * an agent printed a complete answer but did not submit it.
+ * of `codex exec --json`, the `result` of Claude's stream-json, the `text`
+ * event of OpenCode/Kilo JSONL, or the assistant `message_end` of Pi JSONL.
+ * Used when an agent printed a complete answer but did not submit it.
  *
  * @param log - Agent stdout/stderr log text.
  * @returns The final message text, or null.
@@ -382,6 +506,8 @@ export function extractFinalMessage(log: string): string | null {
       continue;
     }
     const item = event.item as Record<string, unknown> | undefined;
+    const part = event.part as Record<string, unknown> | undefined;
+    const message = event.message as Record<string, unknown> | undefined;
     if (
       event.type === 'item.completed' &&
       item &&
@@ -395,13 +521,32 @@ export function extractFinalMessage(log: string): string | null {
       typeof event.result === 'string'
     )
       last = event.result;
+    else if (event.type === 'text' && typeof part?.text === 'string') {
+      if (part.text.trim()) last = part.text;
+    } else if (
+      event.type === 'message_end' &&
+      message?.role === 'assistant' &&
+      Array.isArray(message.content)
+    ) {
+      const joined = message.content
+        .filter(
+          (block): block is { type: 'text'; text: string } =>
+            Boolean(block) &&
+            typeof block === 'object' &&
+            (block as Record<string, unknown>).type === 'text' &&
+            typeof (block as Record<string, unknown>).text === 'string',
+        )
+        .map((block) => block.text)
+        .join('');
+      if (joined.trim()) last = joined;
+    }
   }
   const trimmed = last?.trim();
   return trimmed ? trimmed : null;
 }
 
 /**
- * Claude Code MCP config file content for the child.
+ * Claude Code / Copilot / Pi MCP config file content for the child.
  *
  * @param mcp - How to start the proxy.
  */
@@ -422,18 +567,47 @@ export function claudeMcpConfig(mcp: McpLaunch): string {
   )}\n`;
 }
 
+/**
+ * OpenCode / Kilo Code MCP config file content for the child.
+ *
+ * @param mcp - How to start the proxy.
+ */
+export function opencodeMcpConfig(mcp: McpLaunch): string {
+  return `${JSON.stringify(
+    {
+      $schema: 'https://opencode.ai/config.json',
+      mcp: {
+        [MCP_SERVER_NAME]: {
+          type: 'local',
+          command: [mcp.command, ...mcp.args],
+          ...(mcp.env && Object.keys(mcp.env).length
+            ? { environment: mcp.env }
+            : {}),
+          enabled: true,
+        },
+      },
+    },
+    null,
+    2,
+  )}\n`;
+}
+
 /** Files written for one lease. */
 export interface JobFiles {
   dir: string;
   promptFile: string;
   instructionsFile: string | null;
   mcpConfigFile: string;
+  opencodeConfigFile: string;
+  kiloConfigFile: string;
+  piMcpConfigFile: string;
   logFile: string;
 }
 
 /**
- * Writes `<workdir>/<leaseId>/` (PROMPT.md, instructions.json, mcp.json).
- * Everything is private to the user (0700 directory, 0600 files).
+ * Writes `<workdir>/<leaseId>/` (PROMPT.md, instructions.json, mcp.json,
+ * opencode.json, kilo.json, .pi/mcp.json). Everything is private to the user
+ * (0700 directories, 0600 files).
  *
  * @param workdir - Listener work directory.
  * @param lease - Lease.
@@ -460,14 +634,27 @@ export async function writeJobFiles(
   const prompt = buildLeasePrompt(lease, instructionsFile);
   const promptFile = path.join(dir, 'PROMPT.md');
   await writeFileAtomic(promptFile, prompt, 0o600);
+  const mcpJson = claudeMcpConfig(mcp);
   const mcpConfigFile = path.join(dir, 'mcp.json');
-  await writeFileAtomic(mcpConfigFile, claudeMcpConfig(mcp), 0o600);
+  await writeFileAtomic(mcpConfigFile, mcpJson, 0o600);
+  const opencodeJson = opencodeMcpConfig(mcp);
+  const opencodeConfigFile = path.join(dir, 'opencode.json');
+  await writeFileAtomic(opencodeConfigFile, opencodeJson, 0o600);
+  const kiloConfigFile = path.join(dir, 'kilo.json');
+  await writeFileAtomic(kiloConfigFile, opencodeJson, 0o600);
+  const piDir = path.join(dir, '.pi');
+  await ensureDir(piDir, 0o700);
+  const piMcpConfigFile = path.join(piDir, 'mcp.json');
+  await writeFileAtomic(piMcpConfigFile, mcpJson, 0o600);
   return {
     dir,
     prompt,
     promptFile,
     instructionsFile,
     mcpConfigFile,
+    opencodeConfigFile,
+    kiloConfigFile,
+    piMcpConfigFile,
     logFile: path.join(dir, 'agent.log'),
   };
 }

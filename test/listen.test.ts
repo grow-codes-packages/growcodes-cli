@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseSubtasks } from '../src/commands/workflow.js';
 import {
+  MAX_ARG_PROMPT,
   buildAgentPlan,
   extractFinalMessage,
   defaultAgentArgs,
@@ -19,6 +20,7 @@ import {
   tailBuffer,
   tomlArray,
   tomlString,
+  writeJobFiles,
   type AgentPlan,
   type AgentProcess,
   type AgentSpawner,
@@ -470,6 +472,30 @@ describe('final message fallback', () => {
     expect(extractFinalMessage(claudeLog)).toBe('done');
     expect(extractFinalMessage('no json here')).toBeNull();
   });
+
+  it('reads opencode/kilo text events and pi assistant message_end events', () => {
+    const opencodeLog = [
+      '{"type":"step_start"}',
+      '{"type":"text","part":{"type":"text","text":"draft"}}',
+      '{"type":"text","part":{"type":"text","text":"{\\"ok\\":true}"}}',
+      '{"type":"step_finish"}',
+    ].join('\n');
+    expect(extractFinalMessage(opencodeLog)).toBe('{"ok":true}');
+
+    const piLog = [
+      '{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"ignore user"}]}}',
+      '{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"first "},{"type":"text","text":"answer"}]}}',
+      '{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","name":"grow_read_file"}]}}',
+      '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"final "},{"type":"text","text":"result"}]}}',
+    ].join('\n');
+    expect(extractFinalMessage(piLog)).toBe('final result');
+
+    const piToolOnlyAfterText = [
+      '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"kept"}]}}',
+      '{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","name":"x"}]}}',
+    ].join('\n');
+    expect(extractFinalMessage(piToolOnlyAfterText)).toBe('kept');
+  });
 });
 
 describe('agent command lines', () => {
@@ -580,6 +606,187 @@ describe('agent command lines', () => {
       stdin: 'PROMPT',
     });
     expect(() => buildAgentPlan('custom', common)).toThrow(/--exec/);
+  });
+
+  it('builds plans for opencode, pi, copilot and kilo with defaults, --model, --agent-args and long-prompt fallback', () => {
+    const opencode = buildAgentPlan('opencode', {
+      ...common,
+      model: 'anthropic/claude-sonnet-4',
+    });
+    expect(opencode).toMatchObject({
+      command: 'opencode',
+      shell: false,
+      stdin: '',
+      env: { GROW_LEASE_ID: 'L1', OPENCODE_DISABLE_AUTOUPDATE: '1' },
+      args: [
+        'run',
+        '--format',
+        'json',
+        '--auto',
+        '--model',
+        'anthropic/claude-sonnet-4',
+        '--',
+        'PROMPT',
+      ],
+    });
+    expect(
+      buildAgentPlan('opencode', {
+        ...common,
+        agentArgs: ['--agent', 'plan'],
+      }).args,
+    ).toEqual(['run', '--format', 'json', '--agent', 'plan', '--', 'PROMPT']);
+
+    const pi = buildAgentPlan('pi', { ...common, model: 'claude-sonnet-4' });
+    expect(pi).toMatchObject({
+      command: 'pi',
+      shell: false,
+      stdin: '',
+      env: { GROW_LEASE_ID: 'L1' },
+      args: ['--mode', 'json', '--model', 'claude-sonnet-4', '--', 'PROMPT'],
+    });
+    expect(
+      buildAgentPlan('pi', { ...common, agentArgs: ['--no-session'] }).args,
+    ).toEqual(['--mode', 'json', '--no-session', '--', 'PROMPT']);
+
+    const copilot = buildAgentPlan('copilot', {
+      ...common,
+      model: 'gpt-5',
+    });
+    expect(copilot).toMatchObject({
+      command: 'copilot',
+      shell: false,
+      stdin: '',
+      env: { GROW_LEASE_ID: 'L1' },
+      args: [
+        '-p',
+        'PROMPT',
+        '--additional-mcp-config',
+        '/w/L1/mcp.json',
+        '--allow-all-tools',
+        '--model',
+        'gpt-5',
+      ],
+    });
+    expect(
+      buildAgentPlan('copilot', {
+        ...common,
+        agentArgs: ['--allow-tool', 'grow'],
+      }).args,
+    ).toEqual([
+      '-p',
+      'PROMPT',
+      '--additional-mcp-config',
+      '/w/L1/mcp.json',
+      '--allow-tool',
+      'grow',
+    ]);
+
+    const kilo = buildAgentPlan('kilo', { ...common, model: 'kilo/default' });
+    expect(kilo).toMatchObject({
+      command: 'kilo',
+      shell: false,
+      stdin: '',
+      env: { GROW_LEASE_ID: 'L1' },
+      args: [
+        'run',
+        '--format',
+        'json',
+        '--auto',
+        '--model',
+        'kilo/default',
+        '--',
+        'PROMPT',
+      ],
+    });
+    expect(
+      buildAgentPlan('kilo', { ...common, agentArgs: ['--mode', 'code'] }).args,
+    ).toEqual(['run', '--format', 'json', '--mode', 'code', '--', 'PROMPT']);
+
+    expect(defaultAgentArgs('opencode', '/w')).toEqual(['--auto']);
+    expect(defaultAgentArgs('pi', '/w')).toEqual([]);
+    expect(defaultAgentArgs('copilot', '/w')).toEqual(['--allow-all-tools']);
+    expect(defaultAgentArgs('kilo', '/w')).toEqual(['--auto']);
+
+    const huge = 'x'.repeat(MAX_ARG_PROMPT + 1);
+    const fallback = 'Read PROMPT.md in the current directory and follow it.';
+    for (const agent of ['opencode', 'pi', 'kilo'] as const) {
+      const plan = buildAgentPlan(agent, { ...common, prompt: huge });
+      expect(plan.args.at(-1)).toBe(fallback);
+      expect(plan.stdin).toBe('');
+    }
+    const copilotHuge = buildAgentPlan('copilot', { ...common, prompt: huge });
+    expect(copilotHuge.args.slice(0, 2)).toEqual(['-p', fallback]);
+    expect(copilotHuge.stdin).toBe('');
+  });
+
+  it('writeJobFiles writes mcp.json, opencode.json, kilo.json and .pi/mcp.json with 0o600 permissions', async () => {
+    const workdir = tempDir('growcodes-jobfiles-');
+    const files = await writeJobFiles(
+      workdir,
+      lease('J1'),
+      {
+        leaseId: 'J1',
+        systemPrompt: '',
+        userPrompt: 'Do it',
+        inputs: {},
+        outputSchema: null,
+        allowedTools: [],
+        nodeTools: [],
+        workspace: { target: 'sandbox', sandboxId: null, rootPath: '/w' },
+        postChecks: [],
+        skillHint: null,
+      },
+      {
+        command: '/usr/bin/node',
+        args: ['/opt/g/bin/growcodes.js', 'mcp'],
+        env: { GROWCODES_CONFIG_DIR: '/tmp/cfg' },
+      },
+    );
+    const expectedMcp = {
+      mcpServers: {
+        grow: {
+          type: 'stdio',
+          command: '/usr/bin/node',
+          args: ['/opt/g/bin/growcodes.js', 'mcp'],
+          env: { GROWCODES_CONFIG_DIR: '/tmp/cfg' },
+        },
+      },
+    };
+    const expectedOpencode = {
+      $schema: 'https://opencode.ai/config.json',
+      mcp: {
+        grow: {
+          type: 'local',
+          command: ['/usr/bin/node', '/opt/g/bin/growcodes.js', 'mcp'],
+          environment: { GROWCODES_CONFIG_DIR: '/tmp/cfg' },
+          enabled: true,
+        },
+      },
+    };
+    expect(JSON.parse(fs.readFileSync(files.mcpConfigFile, 'utf8'))).toEqual(
+      expectedMcp,
+    );
+    expect(
+      JSON.parse(fs.readFileSync(files.opencodeConfigFile, 'utf8')),
+    ).toEqual(expectedOpencode);
+    expect(JSON.parse(fs.readFileSync(files.kiloConfigFile, 'utf8'))).toEqual(
+      expectedOpencode,
+    );
+    expect(JSON.parse(fs.readFileSync(files.piMcpConfigFile, 'utf8'))).toEqual(
+      expectedMcp,
+    );
+    expect(files.piMcpConfigFile).toBe(path.join(files.dir, '.pi', 'mcp.json'));
+    if (process.platform !== 'win32') {
+      for (const file of [
+        files.mcpConfigFile,
+        files.opencodeConfigFile,
+        files.kiloConfigFile,
+        files.piMcpConfigFile,
+      ]) {
+        expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      }
+      expect(fs.statSync(path.join(files.dir, '.pi')).mode & 0o777).toBe(0o700);
+    }
   });
 
   it('quotes TOML values (Windows paths, quotes) and keeps a redacted stderr tail', () => {
@@ -989,7 +1196,7 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     ).toBe(2);
     const none = await cli(['listen', '-p', P], [], { which: {} });
     expect(none.code).toBe(2);
-    expect(none.err).toContain('Neither `codex` nor `claude`');
+    expect(none.err).toContain('No supported agent');
     const dry = await cli(
       ['listen', '-p', P, '--dry-run', '--json', '--concurrency', '80'],
       [],
@@ -1008,9 +1215,36 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     });
     expect(plan.args).toContain('--json');
     expect(dry.f.requests).toHaveLength(0);
+
+    const dryOpencode = await cli(
+      ['listen', '-p', P, '--dry-run', '--json'],
+      [],
+      { which: { opencode: '/usr/bin/opencode', kilo: '/usr/bin/kilo' } },
+    );
+    expect(dryOpencode.code).toBe(0);
+    expect(JSON.parse(dryOpencode.out)).toMatchObject({
+      agent: 'opencode',
+      agentFound: true,
+      command: 'opencode',
+      promptOnStdin: false,
+    });
+
+    const dryKilo = await cli(['listen', '-p', P, '--dry-run', '--json'], [], {
+      which: { kilo: '/usr/bin/kilo' },
+    });
+    expect(dryKilo.code).toBe(0);
+    expect(JSON.parse(dryKilo.out)).toMatchObject({
+      agent: 'kilo',
+      agentFound: true,
+      command: 'kilo',
+      promptOnStdin: false,
+    });
+
     const help = await cli(['listen', '--help'], []);
     expect(help.out).toContain('growcodes listen');
     expect(help.out).toContain('--concurrency');
+    expect(help.out).toContain('opencode');
+    expect(help.out).toContain('copilot');
   });
 
   it('--once over the stream: claim-batch, one agent per lease, accepted, summary JSON', async () => {
@@ -1313,6 +1547,43 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     );
     expect(custom.f.runs).toHaveLength(0);
     expect(custom.err).toContain('effort high requested)');
+
+    const copilot = await listenWithEfforts(
+      ['--agent', 'copilot'],
+      { Q1: 'high' },
+      { which: { copilot: '/usr/bin/copilot' } },
+    );
+    expect(copilot.f.runs).toHaveLength(0);
+    expect(copilot.err).toContain('effort high requested)');
+    expect(copilot.err).not.toContain('not passed');
+
+    const pi = await listenWithEfforts(
+      ['--agent', 'pi'],
+      { Q1: 'xhigh' },
+      { which: { pi: '/usr/bin/pi' } },
+    );
+    expect(pi.f.runs).toHaveLength(0);
+    expect(pi.argsOf('Q1')).toContain('--thinking');
+    expect(pi.argsOf('Q1')).toContain('xhigh');
+    expect(pi.err).toMatch(/Started pi for Q1 \(pid \d+, effort xhigh\)/);
+
+    const opencode = await listenWithEfforts(
+      ['--agent', 'opencode'],
+      { Q1: 'max' },
+      { which: { opencode: '/usr/bin/opencode' } },
+    );
+    expect(opencode.f.runs).toHaveLength(0);
+    expect(opencode.argsOf('Q1')).toContain('--variant');
+    expect(opencode.argsOf('Q1')).toContain('max');
+
+    const kilo = await listenWithEfforts(
+      ['--agent', 'kilo'],
+      { Q1: 'low' },
+      { which: { kilo: '/usr/bin/kilo' } },
+    );
+    expect(kilo.f.runs).toHaveLength(0);
+    expect(kilo.argsOf('Q1')).toContain('--variant');
+    expect(kilo.argsOf('Q1')).toContain('low');
   });
 
   it('workflow wait returns a batch from the stream; workflow subtasks create/list', async () => {

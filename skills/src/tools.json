@@ -277,7 +277,18 @@
       "git"
     ],
     "mcp": [],
-    "connect": ["claude", "codex", "antigravity"],
+    "connect": [
+      "claude",
+      "codex",
+      "antigravity",
+      "opencode",
+      "copilot",
+      "windsurf",
+      "pi",
+      "kilo",
+      "cline",
+      "roo"
+    ],
     "setup": [],
     "doctor": [],
     "update": []
