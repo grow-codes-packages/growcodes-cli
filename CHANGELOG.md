@@ -6,6 +6,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Changed
 
 - Skills pack 1.7.0: a connected AI app may restart a service, stop and start the development stack and
