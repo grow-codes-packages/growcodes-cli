@@ -609,6 +609,29 @@ describe('agent command lines', () => {
     expect(text).toContain('instructions.json');
     expect(text).toMatch(/Never use computer use/);
   });
+
+  it('lets a job restart, stop and start the development stack without waiting for an approval', () => {
+    const text = buildLeasePrompt(lease('L9'), null).replace(/\s+/g, ' ');
+    expect(text).toContain(
+      'This is a development stack: restart, stop or start it and install packages when the job needs it.',
+    );
+    expect(text).toContain('After a stop, start it again.');
+    expect(text).toContain('Never wait for an approval');
+    expect(text).toContain('Never delete data or volumes.');
+    expect(text).toMatch(/Never publish/);
+  });
+
+  it('keeps stopping the stack with the parent job: a sub-task names the service instead', () => {
+    const text = buildLeasePrompt(
+      lease('S1', 0, { parentLeaseId: 'L9' }),
+      null,
+    ).replace(/\s+/g, ' ');
+    expect(text).toContain('the parent job does it');
+    expect(text).toContain('never stop the stack');
+    expect(text).toContain('Never wait for an approval');
+    expect(text).toContain('Never delete data or volumes.');
+    expect(text).not.toContain('restart, stop or start it and install');
+  });
 });
 
 describe('Listener', () => {

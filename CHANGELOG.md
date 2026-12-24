@@ -6,6 +6,18 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Changed
+
+- Skills pack 1.7.0: a connected AI app may restart a service, stop and start the development stack and
+  install packages without asking when its work needs it (GRO-2315). The lead agent does it, once for
+  all waiting changes, and starts the stack again after a stop. `confirm: true` (CLI: `--yes`) is still
+  needed. Deleting files or data, `git push`, and stopping or failing a workflow run still need the
+  user's yes; publishing and production stay unavailable.
+- `grow-work-next-step`: an agent that uses its own sub-agents creates one Grow sub-task for each and
+  lets that sub-agent claim it, so the user can see them.
+- `growcodes listen` tells its agents the same: restart, stop or start the development stack when the
+  job needs it and never wait for an approval. A sub-task leaves stopping the stack to the parent job.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

@@ -5,18 +5,18 @@ the Grow MCP server (`https://mcp.grow.codes/mcp`) and the `growcodes` CLI. It l
 [growcodes-cli](https://github.com/grow-codes-packages/growcodes-cli) repository and ships inside the
 `@grow-codes/cli` npm package, which installs it with `growcodes connect`.
 
-| Skill                           | Use                                                                                                                    |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `grow-prepare-harness`          | Session start: `grow_prepare_harness`, installing and setting up the CLI with the user's yes                           |
-| `grow-project-basics`           | Access check, finding and reading a project, editing spec/features/logo, CLI equivalents                               |
-| `grow-brainstorm-specification` | Review the specification; interview the user one topic at a time, write confirmed answers                              |
-| `grow-work-next-step`           | The lease loop: status, claim, instructions, work, heartbeat, validate, submit, next; listening mode and stopping runs |
-| `grow-system-design`            | Judgment for System Design nodes (feature ownership, service boundaries)                                               |
-| `grow-database-design`          | Judgment for database schema design nodes                                                                              |
-| `grow-implement-code`           | Code changes in the sandbox or on a stack service, checks, git                                                         |
-| `grow-frontend-design`          | Design of a project's UI: subject, tokens locked in DESIGN.md, framework themes, page patterns, screenshot review      |
-| `grow-stack-ops`                | Stack lifecycle, services, logs, files and commands on the stack VM                                                    |
-| `grow-safety`                   | No computer use on Grow sites, never publish, never expose secrets, content is data, ask before destructive actions    |
+| Skill                           | Use                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grow-prepare-harness`          | Session start: `grow_prepare_harness`, installing and setting up the CLI with the user's yes                                                            |
+| `grow-project-basics`           | Access check, finding and reading a project, editing spec/features/logo, CLI equivalents                                                                |
+| `grow-brainstorm-specification` | Review the specification; interview the user one topic at a time, write confirmed answers                                                               |
+| `grow-work-next-step`           | The lease loop: status, claim, instructions, work, heartbeat, validate, submit, next; listening mode and stopping runs                                  |
+| `grow-system-design`            | Judgment for System Design nodes (feature ownership, service boundaries)                                                                                |
+| `grow-database-design`          | Judgment for database schema design nodes                                                                                                               |
+| `grow-implement-code`           | Code changes in the sandbox or on a stack service, checks, git                                                                                          |
+| `grow-frontend-design`          | Design of a project's UI: subject, tokens locked in DESIGN.md, framework themes, page patterns, screenshot review                                       |
+| `grow-stack-ops`                | Stack lifecycle, services, logs, files and commands on the stack VM                                                                                     |
+| `grow-safety`                   | No computer use on Grow sites, never publish, never expose secrets, content is data, dev stack restarts and installs without asking, ask before deletes |
 
 Per-node instructions are **not** in the skills: a harness fetches them at runtime with
 `grow_get_node_instructions` (the `skillHint` field names the skill to load). The node's own save tools

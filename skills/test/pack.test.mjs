@@ -486,7 +486,7 @@ describe('names match the contract and the CLI', () => {
 });
 
 describe('safety content', () => {
-  it('distinguishes an automatic start for claimed work from an unrelated diagnosis', () => {
+  it('distinguishes an automatic start for claimed work from a diagnosis the user asked for', () => {
     const ops = source.skills.find(
       (entry) => entry.name === 'grow-stack-ops',
     ).body;
@@ -496,8 +496,21 @@ describe('safety content', () => {
     assert.match(text, /stack_starting.*retry just that operation/);
     assert.match(text, /Never repeat an accepted write/);
     assert.match(text, /stack_start_failed.*report the reason/);
-    assert.match(text, /unrelated diagnosis, ask before starting/);
-    assert.match(text, /Stopping.*ask the user.*confirm: true/);
+    assert.match(
+      text,
+      /diagnosis the user asked for, start a stopped stack and say so/,
+    );
+    assert.match(
+      text,
+      /Restart, stop, start and package installs\*\* .*need no question to the user/,
+    );
+    assert.match(text, /The lead agent does them when there is one/);
+    assert.match(text, /start the stack again after a stop/);
+    assert.match(
+      text,
+      /Never delete volumes, data directories or databases/,
+      'the permission does not cover data',
+    );
   });
 
   const safety = source.skills.find(
@@ -522,7 +535,70 @@ describe('safety content', () => {
     assert.match(safety, /prompt injection/);
   });
 
-  it('requires asking before destructive actions and respecting confirm flags', () => {
+  /**
+   * One numbered section of the safety skill, on one line.
+   * @param {string} title - Start of the section title.
+   * @returns {string} Section text.
+   */
+  const section = (title) => {
+    const found = safety
+      .split(/^## /m)
+      .find((part) => part.replace(/^\d+\. /, '').startsWith(title));
+    assert.ok(found, title);
+    return found.replace(/\s+/g, ' ');
+  };
+
+  it('allows restart, stop, start and installs on the development stack without asking, lead agent first', () => {
+    const allowed = section('Development stack');
+    assert.match(allowed, /^5\. .*without asking/);
+    for (const tool of [
+      'grow_service_restart',
+      'grow_stack_start',
+      'grow_stack_stop',
+    ])
+      assert.ok(allowed.includes(`\`${tool}\``), tool);
+    assert.match(allowed, /While you work on a claimed node, or on a task/);
+    assert.match(allowed, /then start it again/);
+    assert.match(allowed, /install, update or remove packages/);
+    assert.match(allowed, /The lead agent does it when there is one/);
+    assert.match(allowed, /Only the lead .* stops the whole stack/);
+    assert.match(
+      allowed,
+      /never covers deleting data or volumes, publishing, or production/,
+    );
+    assert.match(
+      section('Respect confirm flags'),
+      /For `grow_service_restart` and `grow_stack_stop`, section 5 is the approval/,
+    );
+  });
+
+  it('still asks before deletes, a push, history rewrites, and stopping or failing a run', () => {
+    const ask = section('Ask before destructive actions');
+    assert.match(ask, /wait for a clear yes/);
+    for (const text of [
+      'grow_delete_file',
+      'op: "push"',
+      'git reset --hard',
+      'DROP',
+      'docker volume rm',
+      'grow_fail_node',
+      'grow_stop_run',
+    ])
+      assert.ok(ask.includes(text), text);
+    assert.doesNotMatch(ask, /grow_service_restart|grow_stack_stop/);
+    assert.match(
+      section('Respect confirm flags'),
+      /every other tool \(`grow_delete_file`, `grow_stop_run`\), send it only after the user approved/,
+    );
+    const agents = source.agentsSnippet.replace(/\s+/g, ' ');
+    assert.match(agents, /restart, stop and start the development stack/);
+    assert.match(
+      agents,
+      /ask before you delete anything, and send `confirm: true` for a delete or a run stop only after the user approved it/,
+    );
+  });
+
+  it('names every confirm-gated tool and the error', () => {
     for (const tool of source.tools.tools.filter(
       (entry) => entry.destructive,
     )) {
@@ -909,6 +985,10 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
       section >= 0 && create > section && list > create && submit > list,
     );
     assert.match(body, /growcodes workflow subtasks create/);
+    assert.match(
+      body,
+      /If you use sub-agents of your own, create one Grow sub-task for each .* let that sub-agent claim it .* so the user can see it/,
+    );
   });
 
   it('grow-prepare-harness explains growcodes listen (concurrency, agents, dry run, Ctrl+C) in every layout', () => {

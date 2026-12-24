@@ -248,6 +248,10 @@ the Grow tools and its job folder:
 - `--agent-args "<flags>"` replaces these permission flags (for example
   `--agent-args "-s read-only -c approval_policy='never'"`); keep the Grow tools allowed.
 
+The agents may restart, stop and start the project's development stack and install packages in it
+without asking when a job needs it; a sub-task leaves stopping the stack to its parent job. They never
+delete data or volumes and never publish.
+
 Swarm sub-tasks get priority: leases that are not sub-tasks use at most
 `concurrency - ceil(concurrency / 4)` slots, so a parent waiting on its own sub-tasks always leaves
 room for them. With `--concurrency 1` the single slot takes either kind, so a swarm's sub-tasks
