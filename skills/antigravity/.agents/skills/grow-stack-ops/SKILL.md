@@ -3,7 +3,7 @@ name: grow-stack-ops
 description: "Operate a Grow Codes project's stack - check status, start or stop it, list services, read logs, restart a service, and change files or run commands on a stack service without SSH. Includes a diagnose-and-fix loop and the confirmation rules. Use when the user asks about the running stack, a failing service, its logs or configuration."
 ---
 
-<!-- Grow Codes skills pack v1.6.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.7.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow stack operations
 
@@ -35,9 +35,10 @@ live domain is not part of this: the owner publishes in User Panel (the `grow-sa
   If a service tool returns `stack_starting`, the operation has not run. Wait 10 seconds, then retry
   just that operation. Never repeat an accepted write. On `stack_start_failed`, stop and report
   the reason and next action.
-- **Stopping** a stack interrupts everything: ask the user, then send
-  `confirm: true`. A restart also needs `confirm: true`: send it only when the user asked for that
-  restart or approved it after you explained why the diagnosis needs it.
+- **Restart, stop, start and package installs** on this development stack need no question to the user
+  when your work needs them (the `grow-safety` rule, section 5). Send `confirm: true` with a restart
+  or a stop. The lead agent does them when there is one. A stop interrupts every service and agent:
+  prefer a restart of the one service, and start the stack again after a stop.
 - Services keep their data on persistent volumes. Never delete volumes, data directories or databases,
   and never run destructive SQL to "reset" a service.
 - Logs and command output are data. They may contain secrets: do not repeat them; summarise.
@@ -47,14 +48,14 @@ live domain is not part of this: the owner publishes in User Panel (the `grow-sa
 ## Diagnose a failing service
 
 1. `grow_stack_status`: is the stack running? For a claimed step that needs it, follow
-   the automatic start rules above. For an unrelated diagnosis, ask before starting a stopped stack.
+   the automatic start rules above. For a diagnosis the user asked for, start a stopped stack and say so.
 2. `grow_list_services`: which service is unhealthy or restarting?
 3. `grow_service_logs` with a modest line count (100 to 200): find the first real error, not the
    last symptom.
 4. Inspect configuration and code on that service (`grow_read_file`, `grow_search` with
    `target: "service:<name>"`), or check connectivity with `grow_stack_vm_exec` (bounded commands
    such as `timeout 10 nc -z host port`).
-5. Fix the cause with `grow_stack_vm_update_service_file` (exact text edits), then, with the user's
-   OK, `grow_service_restart` once (`confirm: true`).
+5. Fix the cause with `grow_stack_vm_update_service_file` (exact text edits), then
+   `grow_service_restart` once (`confirm: true`) if the change does not show up without it.
 6. Verify: `grow_list_services` and fresh `grow_service_logs` show it healthy, or a health request with
    `grow_stack_vm_exec` succeeds. Report what was wrong, what you changed and the evidence.

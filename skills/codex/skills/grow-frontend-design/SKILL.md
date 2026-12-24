@@ -3,7 +3,7 @@ name: grow-frontend-design
 description: "Design rules that make a Grow Codes project's frontend look deliberate, not templated - ground the look in the project's subject and Design settings, lock the tokens in DESIGN.md, theme only the selected UI framework and icon pack, follow page patterns for dashboards, tables, forms, settings, auth and landing pages, and review screenshots at 1440, 768 and 390 px with a scored rubric. Use when a node's skillHint is grow-frontend-design or the user asks to improve a project's UI."
 ---
 
-<!-- Grow Codes skills pack v1.6.0. Generated from skills/src/skills/grow-frontend-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.7.0. Generated from skills/src/skills/grow-frontend-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow frontend design
 
