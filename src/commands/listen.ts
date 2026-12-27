@@ -1,6 +1,6 @@
 /**
  * `growcodes listen`: receive Grow AI work over a live event stream and run up
- * to 80 jobs at once, each with its own local agent (Codex, Claude Code or a
+ * to 20 jobs at once, each with its own local agent (Codex, Claude Code or a
  * custom command) that uses the Grow tools through `growcodes mcp`.
  */
 import fs from 'node:fs/promises';
@@ -32,7 +32,6 @@ import {
 import { HarnessEventStream, abortableSleep } from '../listen/sse.js';
 import { harnessPaths } from '../paths.js';
 import { redactSecrets, redactValue } from '../redact.js';
-import { HARNESS_MAX_PARALLEL_LEASES } from '../wire-types.js';
 import { sendHeartbeat } from './auth.js';
 import type { CommandContext, CommandDef } from './types.js';
 
@@ -40,21 +39,24 @@ import type { CommandContext, CommandDef } from './types.js';
 export const LISTEN_DEFAULT_CONCURRENCY = 8;
 
 /**
- * Validates `--concurrency`.
+ * Most jobs run at once. Every job is a full local agent with its own helper
+ * programs; far more of them filled the memory of real computers.
+ */
+export const LISTEN_MAX_CONCURRENCY = 20;
+
+/**
+ * Validates `--concurrency`. More than the maximum is accepted and lowered,
+ * so commands written for older versions keep working.
  *
  * @param value - Flag value.
  */
 export function listenConcurrency(value: number | undefined): number {
   if (value === undefined) return LISTEN_DEFAULT_CONCURRENCY;
-  if (
-    !Number.isInteger(value) ||
-    value < 1 ||
-    value > HARNESS_MAX_PARALLEL_LEASES
-  )
+  if (!Number.isInteger(value) || value < 1)
     throw usageError(
-      `--concurrency must be a whole number from 1 to ${HARNESS_MAX_PARALLEL_LEASES}`,
+      `--concurrency must be a whole number from 1 to ${LISTEN_MAX_CONCURRENCY}`,
     );
-  return value;
+  return Math.min(value, LISTEN_MAX_CONCURRENCY);
 }
 
 /**
@@ -287,9 +289,9 @@ export const listenCommands: CommandDef[] = [
   {
     path: ['listen'],
     summary:
-      'Receive Grow AI work live and run up to 80 jobs at once with local agents',
+      'Receive Grow AI work live and run up to 20 jobs at once with local agents',
     usage:
-      'listen [--project <id> | --all] [--concurrency <1-80>] [--agent codex|claude|custom] [--exec "<cmd>"] [--workdir <dir>] [--once] [--dry-run] [--json]',
+      'listen [--project <id> | --all] [--concurrency <1-20>] [--agent codex|claude|custom] [--exec "<cmd>"] [--workdir <dir>] [--once] [--dry-run] [--json]',
     details: [
       'Opens the harness event stream (long-polls when it is not available), claims claimable',
       'leases in batches up to the free slots, and starts one local agent per lease in',
@@ -325,7 +327,7 @@ export const listenCommands: CommandDef[] = [
       },
       concurrency: {
         type: 'number',
-        description: `Jobs at once (1-${HARNESS_MAX_PARALLEL_LEASES}, default ${LISTEN_DEFAULT_CONCURRENCY})`,
+        description: `Jobs at once (1-${LISTEN_MAX_CONCURRENCY}, default ${LISTEN_DEFAULT_CONCURRENCY})`,
       },
       agent: {
         type: 'string',
@@ -365,9 +367,12 @@ export const listenCommands: CommandDef[] = [
       const all = flagBool(ctx.args.flags, 'all');
       if (all && flagString(ctx.args.flags, 'project'))
         throw usageError('Use either --project or --all');
-      const concurrency = listenConcurrency(
-        flagNumber(ctx.args.flags, 'concurrency'),
-      );
+      const wanted = flagNumber(ctx.args.flags, 'concurrency');
+      const concurrency = listenConcurrency(wanted);
+      if (wanted !== undefined && wanted > concurrency)
+        ctx.rt.io.stderr.write(
+          `Note: --concurrency ${wanted} lowered to ${concurrency}, the most local agents at once.\n`,
+        );
       const agent = await resolveAgent(ctx);
       const exec = flagString(ctx.args.flags, 'exec');
       const model = flagString(ctx.args.flags, 'model');

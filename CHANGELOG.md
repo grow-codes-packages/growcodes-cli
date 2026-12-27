@@ -6,6 +6,15 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-27
+
+### Changed
+
+- `growcodes listen` runs at most 20 local agents at once (before: 80). A higher `--concurrency` is
+  lowered to 20 with a note, so existing commands keep working. The default stays 8 (GRO-3310).
+- Skills pack 1.8.0: Codex is set up for 20 agents per chat instead of 16, a chat starts at most 20
+  sub-agents, and the skills say when to use fewer.
+
 ## [0.9.1] - 2026-12-27
 
 ### Fixed
