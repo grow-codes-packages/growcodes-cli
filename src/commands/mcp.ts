@@ -18,7 +18,8 @@ export const mcpCommands: CommandDef[] = [
     usage: 'mcp [--mcp-url <url>]',
     details:
       'Add it to any harness as a stdio server: command `growcodes`, args `["mcp"]`.\n' +
-      'stdout carries MCP messages only; diagnostics go to stderr.',
+      'stdout carries MCP messages only; diagnostics go to stderr.\n' +
+      'It ends when the harness closes stdin or stdout.',
     async run(ctx) {
       const url = normalizeMcpUrl(ctx.mcpUrl);
       await ctx.session.getToken();
@@ -31,9 +32,19 @@ export const mcpCommands: CommandDef[] = [
       const remote = new StreamableHTTPClientTransport(new URL(url), {
         fetch: authorizedFetch(ctx.session, ctx.rt.fetch),
       }) as unknown as MessageTransport;
-      await bridgeTransports(local, remote, (line) =>
-        ctx.rt.io.stderr.write(`${line}\n`),
+      await bridgeTransports(
+        local,
+        remote,
+        (line) => ctx.rt.io.stderr.write(`${line}\n`),
+        {
+          input: ctx.rt.io.stdin,
+          output: ctx.rt.io.stdout as Partial<NodeJS.EventEmitter>,
+          onInterrupt: ctx.rt.onInterrupt?.bind(ctx.rt),
+        },
       );
+      // A renewed sign-in key must be saved before the process ends.
+      await ctx.session.settled();
+      ctx.rt.exitWithin?.(3_000);
       return 0;
     },
   },

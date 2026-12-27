@@ -6,6 +6,16 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-27
+
+### Fixed
+
+- `growcodes mcp` ends when the AI app that started it is gone (GRO-3306). It kept running after its app
+  or agent had ended, so many agents over a long time filled the computer's memory. It now stops when
+  the app closes stdin or stdout, on Ctrl+C and on SIGTERM: running requests get up to 10 seconds, the
+  session on the server is ended, and a sign-in key that is being renewed is saved first.
+- `growcodes listen` on Windows also ends the programs an agent started when it stops the agent.
+
 ## [0.9.0] - 2026-12-27
 
 ### Added

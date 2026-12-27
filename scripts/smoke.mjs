@@ -2,11 +2,13 @@
 /**
  * Post-install smoke test: runs the installed (or local) `growcodes` binary
  * offline and checks version, help, usage errors, JSON errors, and that
- * `connect --dry-run` resolves this OS's harness paths. No network, no login.
+ * `connect --dry-run` resolves this OS's harness paths, and that `growcodes mcp`
+ * ends when the app that started it is killed. No network, no login.
  * Usage: node scripts/smoke.mjs [path-to-growcodes]
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,4 +135,113 @@ check(
   'connect codex writes config.toml',
   codex,
 );
+
+/**
+ * Polls until `probe` is true.
+ *
+ * @param {() => boolean} probe - Condition.
+ * @param {number} ms - Limit.
+ */
+async function until(probe, ms) {
+  const deadline = Date.now() + ms;
+  while (!probe()) {
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return true;
+}
+
+/**
+ * Whether a process exists.
+ *
+ * @param {number} pid - Process id.
+ */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `growcodes mcp` must not outlive an app that was killed (GRO-3306). */
+async function proxyEndsWithItsApp() {
+  let streams = 0;
+  let proxyPid = 0;
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      if (req.method === 'GET') {
+        // The event stream stays open, as on the real server.
+        streams += 1;
+        res.on('close', () => (streams -= 1));
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(': open\n\n');
+        return;
+      }
+      const message = body ? JSON.parse(body) : {};
+      if (message.id === undefined) {
+        res.writeHead(req.method === 'POST' ? 202 : 200).end();
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'application/json',
+        'mcp-session-id': 'smoke',
+      });
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: message.id,
+          result: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            serverInfo: { name: 'smoke', version: '1' },
+          },
+        }),
+      );
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/mcp`;
+  const [cmd, pre] = explicit
+    ? [explicit, []]
+    : [process.execPath, [path.join(root, 'bin', 'growcodes.js')]];
+  const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
+  // Stands in for the AI app: starts the proxy, says hello, then idles.
+  const app = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const [cmd, args, shell] = JSON.parse(process.argv[1]);
+const c = require('node:child_process').spawn(shell ? '"' + cmd + '"' : cmd, args, { shell, stdio: ['pipe', 'pipe', 'inherit'] });
+const send = (m) => c.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+c.stdout.once('data', () => { send({ method: 'notifications/initialized' }); console.log(c.pid); });
+send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } });
+setInterval(() => {}, 1000);`,
+      JSON.stringify([cmd, [...pre, 'mcp', '--mcp-url', url], shell]),
+    ],
+    {
+      env: { ...env, GROWCODES_TOKEN: 'smoke-not-a-real-token' },
+      cwd: home,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    },
+  );
+  app.stdout.on('data', (chunk) => (proxyPid ||= Number(String(chunk))));
+  check(
+    await until(() => proxyPid > 0 && streams === 1, 20_000),
+    'mcp connects and keeps an event stream open',
+    { proxyPid, streams },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  check(alive(proxyPid), 'mcp keeps running while its app runs', { proxyPid });
+  app.kill('SIGKILL');
+  const ended = await until(() => streams === 0 && !alive(proxyPid), 15_000);
+  if (!ended && alive(proxyPid)) process.kill(proxyPid, 'SIGKILL');
+  check(ended, 'mcp ends after its app was killed', { proxyPid, streams });
+  server.closeAllConnections();
+  server.close();
+}
+await proxyEndsWithItsApp();
 process.stdout.write('smoke: all checks passed\n');

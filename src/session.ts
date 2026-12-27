@@ -178,6 +178,14 @@ export class AuthSession implements TokenProvider {
   }
 
   /**
+   * Resolves when no renewal is running: ending the process in the middle of
+   * one could lose the new refresh token after the old one is spent.
+   */
+  async settled(): Promise<void> {
+    await this.inflight?.catch(() => undefined);
+  }
+
+  /**
    * Refresh body, run while holding the lock.
    *
    * @param credential - Credential seen before taking the lock.
