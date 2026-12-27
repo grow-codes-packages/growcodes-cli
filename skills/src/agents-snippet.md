@@ -10,7 +10,7 @@ the `growcodes` CLI. The Grow Codes skills pack v{{version}} is installed.
   to: `grow-brainstorm-specification` (call `grow_review_specification` before planning; interview
   the user when the specification is empty or thin), `grow-work-next-step` (claim, work, validate and
   submit workflow nodes; listening mode with `grow_wait_for_work`, working every waiting lease in
-  parallel; swarm sub-tasks; `growcodes listen` for up to 80 jobs at once; stopping a run with
+  parallel; swarm sub-tasks; `growcodes listen` for up to 20 jobs at once; stopping a run with
   `grow_stop_run`), `grow-system-design`, `grow-database-design`, `grow-implement-code`,
   `grow-frontend-design` (design, page patterns and screenshot review for a project's UI) or
   `grow-stack-ops`.

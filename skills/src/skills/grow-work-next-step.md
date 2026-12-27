@@ -1,6 +1,6 @@
 ---
 name: grow-work-next-step
-description: Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 80 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.
+description: Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 20 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.
 antigravity: skill
 ---
 
@@ -99,7 +99,7 @@ the owner starts there. One step often starts many AI nodes at once (up to 80): 
    as one batch, oldest first (it never claims); else after the timeout with `timedOut: true`.
 3. Claim the batch with `grow_claim_nodes` (`projectId`, `max` up to 80, or `leaseIds`), then:
    - With sub-agents (Codex `spawn_agent`, Claude Code `Task`): claim up to your sub-agent limit
-     (Codex: 16 with the Grow setup) and start one sub-agent per claimed lease, all at once. Tell each its `projectId` and `leaseId`
+     (at most 20; Codex: 20 with the Grow setup) and start one sub-agent per claimed lease, all at once. Tell each its `projectId` and `leaseId`
      and that the lease is already claimed: it does steps 5 to 9 and does not claim. Start it with
      the lease's `requestedEffort` if your app allows it (step 5). You heartbeat
      all leases with one `grow_heartbeat_nodes` call (`leaseIds`) every `heartbeatIntervalSeconds`,

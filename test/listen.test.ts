@@ -1054,16 +1054,17 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     expect(none.code).toBe(2);
     expect(none.err).toContain('Neither `codex` nor `claude`');
     const dry = await cli(
-      ['listen', '-p', P, '--dry-run', '--json', '--concurrency', '80'],
+      ['listen', '-p', P, '--dry-run', '--json', '--concurrency', '20'],
       [],
       { which: { codex: '/usr/bin/codex' } },
     );
     expect(dry.code).toBe(0);
+    expect(dry.err).not.toContain('lowered');
     const plan = JSON.parse(dry.out);
     expect(plan).toMatchObject({
       dryRun: true,
       projectIds: [P],
-      concurrency: 80,
+      concurrency: 20,
       agent: 'codex',
       agentFound: true,
       command: 'codex',
@@ -1074,6 +1075,28 @@ describe('growcodes listen and workflow subtasks (CLI)', () => {
     const help = await cli(['listen', '--help'], []);
     expect(help.out).toContain('growcodes listen');
     expect(help.out).toContain('--concurrency');
+  });
+
+  it('runs at most 20 jobs at once and lowers a higher number (GRO-3310)', async () => {
+    for (const [wanted, used] of [
+      ['21', 20],
+      ['80', 20],
+      ['19', 19],
+    ] as const) {
+      const run = await cli(
+        ['listen', '-p', P, '--dry-run', '--json', '--concurrency', wanted],
+        [],
+        { which: { codex: '/usr/bin/codex' } },
+      );
+      expect(run.code).toBe(0);
+      expect(JSON.parse(run.out).concurrency).toBe(used);
+      if (Number(wanted) > 20)
+        expect(run.err).toContain(`--concurrency ${wanted} lowered to 20`);
+      else expect(run.err).not.toContain('lowered');
+    }
+    expect(
+      (await cli(['listen', '-p', P, '--concurrency', '2.5'], [])).code,
+    ).toBe(2);
   });
 
   it('--once over the stream: claim-batch, one agent per lease, accepted, summary JSON', async () => {

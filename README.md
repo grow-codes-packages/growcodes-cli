@@ -214,7 +214,7 @@ When a request fails, the error ends with `Trace ID: …` if the server sent one
 
 When a project's AI executor is **My harness**, every AI step of its workflows waits for your AI.
 A single step can start many AI nodes at once. `growcodes listen` receives them the moment they are
-waiting and runs up to 80 at once, each with its own local agent:
+waiting and runs up to 20 at once, each with its own local agent:
 
 ```sh
 growcodes listen --project <projectId>                 # Codex or Claude Code, whichever is installed
@@ -237,7 +237,7 @@ How it works:
 - The listener heartbeats all running jobs in one call, stops an agent whose job was cancelled or
   expired, and fails a job whose agent exited without submitting (with the exit code and the end of
   its stderr, secrets removed). Folders of accepted jobs are removed unless `--keep-files`.
-- `--concurrency 1-80` (default 8), `--model <name>` for Codex or Claude Code, `--once` (exit after
+- `--concurrency 1-20` (default 8; a higher number is lowered to 20), `--model <name>` for Codex or Claude Code, `--once` (exit after
   the first batch; exit code 1 when a job failed), `--json` (one JSON line per event).
 - Effort: when the project owner chose an effort in Grow, each job starts its agent with it:
   `-c model_reasoning_effort='<effort>'` for Codex, `--effort <effort>` for Claude Code. Jobs that run

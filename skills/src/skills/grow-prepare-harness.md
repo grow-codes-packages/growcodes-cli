@@ -1,6 +1,6 @@
 ---
 name: grow-prepare-harness
-description: Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 80 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources.
+description: Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 20 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources.
 antigravity: skill
 ---
 
@@ -108,19 +108,22 @@ few at a time. Two ways to run them in parallel:
 ```toml
 [features.multi_agent_v2]
 enabled = true
-max_concurrent_threads_per_session = 16
+max_concurrent_threads_per_session = 20
 
 [agents]
-max_concurrent_threads_per_session = 16
+max_concurrent_threads_per_session = 20
 ```
 
-**`growcodes listen` (any number of local agents).** Suggest it (do not start it yourself):
+20 is the most per chat, this chat included. Several projects at once share the computer's memory and
+the limits of the Grow account: use fewer when tools get slow or commands are refused.
+
+**`growcodes listen` (up to 20 local agents).** Suggest it (do not start it yourself):
 
 - `growcodes listen --project <projectId>` (or `--all`). It receives each job over a live
   connection the moment it waits, claims up to the free slots and starts one local agent per job
   (Grow tools through `growcodes mcp`); it keeps jobs alive and fails a job whose agent stopped
   without submitting.
-- `--concurrency <1-80>` (default 8): jobs at once; each is a full agent run on the user's
+- `--concurrency <1-20>` (default 8): jobs at once; each is a full agent run on the user's
   subscription. A quarter of the slots stay free for swarm sub-tasks.
 - Agents run without prompts, limited to the Grow tools and their job folder;
   `--agent-args "<flags>"` replaces those permission flags (ask the user first).
