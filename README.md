@@ -187,6 +187,29 @@ The connected app needs the `stack:lifecycle` scope and the user needs permissio
 stack. Keep the lease heartbeat running while you wait. The CLI waits up to 25 minutes
 for service work that explicitly reports a pending start. It never retries an accepted write.
 
+### Files and commands: limits, times and trace ID
+
+|                                     | Sandbox (`workspace`) | Stack service (`stack-vm`) |
+| ----------------------------------- | --------------------- | -------------------------- |
+| File size (`get`, `put`)            | 2 MB                  | 2 MB                       |
+| Longest command (`exec --timeout`)  | 280 s                 | 600 s                      |
+| Output kept of stdout and of stderr | the first 128 KB      | the last 64 KB             |
+
+`exec` stops a command after 120 s unless you pass `--timeout`. When output was cut, `exec` says so on
+stderr (`truncated: true` with `--json`).
+
+`exec` and `put` take `--timing` to show where the time went, on stderr:
+
+```sh
+growcodes stack-vm exec api --timing -- npm test
+# [total 5400 ms = queue 100 ms + transport 1300 ms + command 4000 ms]
+```
+
+`--json` always includes these times as `timing`. Older servers do not report them.
+
+When a request fails, the error ends with `Trace ID: …` if the server sent one (`error.traceId` with
+`--json`). It names that one request. Send it to support together with the time and the command.
+
 ### Run AI work on your machine: `growcodes listen`
 
 When a project's AI executor is **My harness**, every AI step of its workflows waits for your AI.

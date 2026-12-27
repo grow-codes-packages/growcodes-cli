@@ -77,3 +77,9 @@ export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 
 /** Maximum exec timeout accepted by the Platform API (seconds). */
 export const EXEC_TIMEOUT_MAX_SECONDS = 600;
+
+/** Longest run of a sandbox command (seconds); the server lowers a longer timeout. */
+export const SANDBOX_EXEC_MAX_SECONDS = 280;
+
+/** Response header that names one request in the logs of Grow Codes. */
+export const TRACE_ID_HEADER = 'x-trace-id';

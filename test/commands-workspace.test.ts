@@ -645,6 +645,88 @@ describe('stack-vm and workspace', () => {
     expect(r.err).toContain('timed out');
   });
 
+  describe('--timing', () => {
+    const timing = {
+      totalMs: 540,
+      queueMs: 10,
+      transportMs: 130,
+      commandMs: 400,
+    };
+    const LINE =
+      '[total 540 ms = queue 10 ms + transport 130 ms + command 400 ms]\n';
+    /** Routes of a server that reports times, or of an older one. */
+    const served = (extra: object) => [
+      route('POST', `${BASE}/projects/${P}/workspace/exec`, () =>
+        json({
+          exitCode: 0,
+          stdout: 'out',
+          stderr: '',
+          truncated: false,
+          durationMs: 400,
+          ...extra,
+        }),
+      ),
+      route('PUT', `${BASE}/projects/${P}/workspace/file`, () =>
+        json({ path: 'a', sha256: 'x', bytes: 1, created: true, ...extra }),
+      ),
+    ];
+    const exec = ['stack-vm', 'exec', 'api', 'ls', '-p', P];
+    const put = ['workspace', 'put', 'a', '-p', P, '--file', '-'];
+
+    it.each([
+      ['exec', exec, 'out\n'],
+      ['put', put, 'Wrote 1 bytes to a.\n'],
+    ])(
+      '%s shows the split on stderr only when asked',
+      async (_n, argv, out) => {
+        const options = { routes: served({ timing }), stdin: 'x' };
+        const plain = await cli(argv, options);
+        expect([plain.code, plain.out, plain.err]).toEqual([0, out, '']);
+        const timed = await cli([...argv, '--timing'], options);
+        expect([timed.code, timed.out, timed.err]).toEqual([0, out, LINE]);
+        const asJson = await cli([...argv, '--timing', '--json'], options);
+        expect(JSON.parse(asJson.out).timing).toEqual(timing);
+        expect(asJson.err).toBe('');
+      },
+    );
+
+    it.each([
+      ['exec', exec],
+      ['put', put],
+    ])('%s works with a server that sends no times', async (_n, argv) => {
+      const r = await cli([...argv, '--timing'], {
+        routes: served({}),
+        stdin: 'x',
+      });
+      expect(r.code).toBe(0);
+      expect(r.err).toBe('[the server did not report times]\n');
+    });
+  });
+
+  it.each([
+    [['workspace', 'exec'], '280', 'the first 128 KB'],
+    [['stack-vm', 'exec', 'api'], '600', 'the last 64 KB'],
+  ])('%j names the limits of its target', async (command, seconds, output) => {
+    const help = (await cli([...command, '--help'])).out;
+    expect(help).toContain(`≤ ${seconds} s`);
+    expect(help).toContain(`max ${seconds})`);
+    expect(help).toContain(output);
+    const r = await cli([...command, '-p', P, '--', 'ls'], {
+      routes: [
+        route('POST', `${BASE}/projects/${P}/workspace/exec`, () =>
+          json({
+            exitCode: 0,
+            stdout: 'x',
+            stderr: '',
+            truncated: true,
+            durationMs: 1,
+          }),
+        ),
+      ],
+    });
+    expect(r.err).toContain(`only ${output}`);
+  });
+
   it('maps path_outside_workspace to a remote error with the code', async () => {
     const routes = [
       route('GET', `${BASE}/projects/${P}/workspace/file`, () =>

@@ -5,10 +5,11 @@
  * loop with jittered backoff that reports when the stream is not available so
  * callers can fall back to the long-poll.
  */
-import { CliError, EXIT_CODES } from '../errors.js';
+import { CliError, EXIT_CODES, errorFacts } from '../errors.js';
 import {
   clientHeaders,
   httpError,
+  traceIdOf,
   readBody,
   type Query,
   type TokenProvider,
@@ -127,7 +128,7 @@ export interface HarnessEventStreamOptions {
   /** Projects to subscribe to; null = every project the credential may use. */
   projectIds: string[] | null;
   /** Diagnostics (never contains tokens). */
-  log?: (line: string) => void;
+  log?: (line: string, traceId?: string) => void;
   /** No bytes for this long ends the connection (default 2 pings + 10 s). */
   idleMs?: number;
   /** Real-time sleep, abortable (injectable for tests). */
@@ -249,6 +250,7 @@ export class HarnessEventStream {
           response.status,
           await readBody(response),
           response.headers.get('retry-after'),
+          traceIdOf(response),
         );
       }
       if (!response.body) return null;
@@ -395,9 +397,8 @@ export class HarnessEventStream {
             cli.status === 403)
         )
           throw error;
-        this.options.log?.(
-          `event stream: ${redactSecrets((error as Error)?.message ?? String(error))}`,
-        );
+        const facts = errorFacts(error);
+        this.options.log?.(`event stream: ${facts.message}`, facts.traceId);
         end = 'eof';
       }
       if (end === 'aborted') return 'aborted';

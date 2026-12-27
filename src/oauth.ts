@@ -9,7 +9,7 @@ import {
   PLATFORM_API_BASE_PATH,
 } from './constants.js';
 import { CliError, EXIT_CODES } from './errors.js';
-import { clientHeaders, httpError, readBody } from './http.js';
+import { clientHeaders, httpError, readBody, traceIdOf } from './http.js';
 import { redactSecrets } from './redact.js';
 
 /** Device authorization response (RFC 8628 §3.2), camel-cased. */
@@ -60,7 +60,12 @@ async function postForm(
   deps: OAuthDeps,
   path: string,
   form: Record<string, string>,
-): Promise<{ status: number; body: unknown; retryAfter: string | null }> {
+): Promise<{
+  status: number;
+  body: unknown;
+  retryAfter: string | null;
+  traceId?: string;
+}> {
   let response: Response;
   try {
     response = await deps.fetch(oauthUrl(deps.apiUrl, path), {
@@ -85,6 +90,7 @@ async function postForm(
     status: response.status,
     body: await readBody(response),
     retryAfter: response.headers.get('retry-after'),
+    traceId: traceIdOf(response),
   };
 }
 
@@ -103,8 +109,9 @@ function field(body: Record<string, unknown>, snake: string): unknown {
  * Parses a token endpoint success body.
  *
  * @param body - Parsed body.
+ * @param traceId - Trace ID of the answer.
  */
-export function parseTokenSet(body: unknown): TokenSet {
+export function parseTokenSet(body: unknown, traceId?: string): TokenSet {
   const record = (body ?? {}) as Record<string, unknown>;
   const accessToken = field(record, 'access_token');
   if (typeof accessToken !== 'string' || !accessToken) {
@@ -112,6 +119,7 @@ export function parseTokenSet(body: unknown): TokenSet {
       'Token response has no access token',
       'invalid_token_response',
       EXIT_CODES.remote,
+      { traceId },
     );
   }
   const refresh = field(record, 'refresh_token');
@@ -140,11 +148,15 @@ export async function startDeviceAuthorization(
   deps: OAuthDeps,
   scopes: readonly string[],
 ): Promise<DeviceAuthorization> {
-  const { status, body, retryAfter } = await postForm(deps, 'device/code', {
-    client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
-    scope: scopes.join(' '),
-  });
-  if (status >= 300) throw httpError(status, body, retryAfter);
+  const { status, body, retryAfter, traceId } = await postForm(
+    deps,
+    'device/code',
+    {
+      client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
+      scope: scopes.join(' '),
+    },
+  );
+  if (status >= 300) throw httpError(status, body, retryAfter, traceId);
   const record = (body ?? {}) as Record<string, unknown>;
   const deviceCode = field(record, 'device_code');
   const userCode = field(record, 'user_code');
@@ -158,6 +170,7 @@ export async function startDeviceAuthorization(
       'Invalid device authorization response',
       'invalid_device_response',
       EXIT_CODES.remote,
+      { traceId },
     );
   }
   const complete = field(record, 'verification_uri_complete');
@@ -188,12 +201,16 @@ export async function pollDeviceToken(
   let intervalMs = device.interval * 1000;
   while (deps.now() < deadline) {
     await deps.sleep(intervalMs);
-    const { status, body, retryAfter } = await postForm(deps, 'token', {
-      grant_type: DEVICE_CODE_GRANT_TYPE,
-      device_code: device.deviceCode,
-      client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
-    });
-    if (status < 300) return parseTokenSet(body);
+    const { status, body, retryAfter, traceId } = await postForm(
+      deps,
+      'token',
+      {
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        device_code: device.deviceCode,
+        client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
+      },
+    );
+    if (status < 300) return parseTokenSet(body, traceId);
     const record =
       body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
     const oauthError = typeof record.error === 'string' ? record.error : null;
@@ -207,6 +224,7 @@ export async function pollDeviceToken(
         'Login was denied in the browser',
         'access_denied',
         EXIT_CODES.auth,
+        { traceId },
       );
     }
     if (oauthError === 'expired_token') {
@@ -214,9 +232,10 @@ export async function pollDeviceToken(
         'The login code expired. Run `growcodes login` again.',
         'expired_token',
         EXIT_CODES.auth,
+        { traceId },
       );
     }
-    throw httpError(status, body, retryAfter);
+    throw httpError(status, body, retryAfter, traceId);
   }
   throw new CliError(
     'The login code expired. Run `growcodes login` again.',
@@ -235,7 +254,7 @@ export async function refreshTokens(
   deps: OAuthDeps,
   refreshToken: string,
 ): Promise<TokenSet> {
-  const { status, body, retryAfter } = await postForm(deps, 'token', {
+  const { status, body, retryAfter, traceId } = await postForm(deps, 'token', {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
     client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
@@ -246,10 +265,10 @@ export async function refreshTokens(
       'Your login expired. Run `growcodes login`.',
       error.code,
       EXIT_CODES.auth,
-      { status },
+      { status, traceId },
     );
   }
-  return parseTokenSet(body);
+  return parseTokenSet(body, traceId);
 }
 
 /**

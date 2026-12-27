@@ -283,6 +283,7 @@ export const authCommands: CommandDef[] = [
               `Project ${projectId} not found or not shared with this login`,
               'project_not_found',
               EXIT_CODES.remote,
+              { traceId: error.traceId },
             );
           }
           throw error;

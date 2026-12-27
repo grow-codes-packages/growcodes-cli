@@ -5,6 +5,7 @@ import {
   normalizeApiUrl,
   parseErrorBody,
 } from '../src/http.js';
+import { formatError } from '../src/output.js';
 import {
   API,
   BASE,
@@ -121,6 +122,63 @@ describe('error bodies', () => {
     });
     expect(error.message).not.toContain('abc123');
     expect(error.details).toEqual([{ path: '/a', message: 'required' }]);
+  });
+});
+
+describe('trace ID', () => {
+  const TRACE = 'a'.repeat(32);
+  const fail = (headers: Record<string, string>, status = 500) =>
+    client([
+      route('GET', `${BASE}/x`, () =>
+        json({ code: 'broken', message: 'Broken' }, status, headers),
+      ),
+    ]).api.request('GET', 'x');
+
+  it.each([500, 401, 403, 429])(
+    'keeps x-trace-id of a failed answer (HTTP %i)',
+    async (status) => {
+      await expect(fail({ 'x-trace-id': TRACE }, status)).rejects.toMatchObject(
+        { status, traceId: TRACE },
+      );
+    },
+  );
+
+  it('shows it as the last line and as its own JSON field', async () => {
+    const error = await fail({ 'x-trace-id': TRACE }).catch((e: unknown) => e);
+    expect(formatError(error, false)).toBe(
+      `error: Broken (broken)\nTrace ID: ${TRACE}`,
+    );
+    expect(JSON.parse(formatError(error, true)).error).toEqual({
+      code: 'broken',
+      message: 'Broken',
+      status: 500,
+      traceId: TRACE,
+    });
+  });
+
+  it.each([{}, { 'x-trace-id': 'not a trace id' }])(
+    'an absent or malformed header changes nothing (%j)',
+    async (headers) => {
+      const error = await fail(headers as Record<string, string>).catch(
+        (e: unknown) => e,
+      );
+      expect(formatError(error, false)).toBe('error: Broken (broken)');
+      expect(JSON.parse(formatError(error, true)).error).not.toHaveProperty(
+        'traceId',
+      );
+    },
+  );
+
+  it('remembers the trace ID of the last answer only', async () => {
+    let headers: Record<string, string> = { 'x-trace-id': TRACE };
+    const { api } = client([
+      route('GET', `${BASE}/x`, () => json({}, 200, headers)),
+    ]);
+    await api.request('GET', 'x');
+    expect(api.lastTraceId).toBe(TRACE);
+    headers = {};
+    await api.request('GET', 'x');
+    expect(api.lastTraceId).toBeUndefined();
   });
 });
 

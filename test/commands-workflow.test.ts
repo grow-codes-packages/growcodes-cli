@@ -169,10 +169,14 @@ describe('workflow commands', () => {
 
   it('submit sends parsed JSON output; rejection exits 1 with errors', async () => {
     const answers = [
-      json({
-        accepted: false,
-        errors: [{ path: '/services', message: 'required' }],
-      }),
+      json(
+        {
+          accepted: false,
+          errors: [{ path: '/services', message: 'required' }],
+        },
+        200,
+        { 'x-trace-id': 'a'.repeat(32) },
+      ),
       json({ accepted: true, nextLeaseId: 'L2' }),
     ];
     const bodies: unknown[] = [];
@@ -190,6 +194,7 @@ describe('workflow commands', () => {
     expect(JSON.parse(rejected.err).error).toMatchObject({
       code: 'node_output_invalid',
       details: [{ path: '/services', message: 'required' }],
+      traceId: 'a'.repeat(32),
     });
     const ok = await cli(
       ['workflow', 'submit', 'L1', '-p', P, '--file', '-', '--format', 'text'],

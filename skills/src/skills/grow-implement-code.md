@@ -42,10 +42,14 @@ and the same `stack-vm` subcommands with a service name first for a stack servic
 ## 3. Check your work
 
 - Run the project's own checks with `grow_exec`: type check, lint, the tests you added or changed,
-  then the wider suite if it is cheap. Pass an explicit `cwd` and a `timeoutSeconds` (at most 600).
-- Look at `exitCode`; a returned call is not a passing check. Output is cut at 256 KB per stream
-  (`truncated: true`): rerun with a narrower command (`... 2>&1 | tail -n 200`, one test file) rather
-  than repeating the same one.
+  then the wider suite if it is cheap. Pass an explicit `cwd` and a `timeoutSeconds`: a sandbox command
+  ends after 280 s at the latest, a command on a stack service after 600 s.
+- Look at `exitCode`; a returned call is not a passing check. Long output is cut (`truncated: true`):
+  the sandbox keeps the first 128 KB of each stream, a stack service the last 64 KB. Rerun with a
+  narrower command (`... 2>&1 | tail -n 200`, one test file) rather than repeating the same one.
+- A slow command: `timing` in the result splits `totalMs` into `queueMs`, `transportMs` and `commandMs`
+  (CLI: `--timing`), so you see whether the command itself is slow. When a call fails, name the
+  `traceId` of the error (CLI: `Trace ID`), if there is one, in your report to the user.
 - Wait for readiness with a bounded loop in one command, for example
   `timeout 60s sh -c 'until curl -fsS http://127.0.0.1:PORT/health >/dev/null; do sleep 1; done'`,
   instead of fixed sleeps. Send `grow_heartbeat_node` between long commands of a claimed lease.

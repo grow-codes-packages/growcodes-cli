@@ -6,6 +6,7 @@ import path from 'node:path';
 import { inspectApps, type AppStatus } from '../connect/apps.js';
 import { locatePack } from '../connect/skills-pack.js';
 import { MCP_SERVER_NAME } from '../constants.js';
+import { errorFacts, errorLine } from '../errors.js';
 import { pathExists, readJsonObject, readTextIfExists } from '../fs-utils.js';
 import { clientHeaders } from '../http.js';
 import { renderTable } from '../output.js';
@@ -243,7 +244,7 @@ export async function runDoctor(ctx: CommandContext): Promise<DoctorReport> {
           : 'harness access allowed',
       );
     } catch (error) {
-      add('access', 'fail', (error as Error).message);
+      add('access', 'fail', errorLine(errorFacts(error)));
     }
   }
 

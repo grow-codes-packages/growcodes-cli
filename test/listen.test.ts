@@ -9,7 +9,9 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { describeListenEvent } from '../src/commands/listen.js';
 import { parseSubtasks } from '../src/commands/workflow.js';
+import { CliError } from '../src/errors.js';
 import {
   buildAgentPlan,
   extractFinalMessage,
@@ -427,10 +429,11 @@ describe('HarnessEventStream against a local SSE server', () => {
 
   it('gives up after 3 failed connections in a row (fallback) and stops on abort', async () => {
     const origin = await serve((_req, res) => {
-      res.writeHead(503);
+      res.writeHead(503, { 'x-trace-id': 'a'.repeat(32) });
       res.end('busy');
     });
     const sleeps: number[] = [];
+    const logged: unknown[] = [];
     const stream = new HarnessEventStream({
       apiUrl: origin,
       fetch: globalThis.fetch,
@@ -443,10 +446,12 @@ describe('HarnessEventStream against a local SSE server', () => {
         sleeps.push(ms);
       },
       random: () => 1,
+      log: (line, traceId) => logged.push([line, traceId]),
     });
     expect(await stream.run({}, new AbortController().signal)).toBe(
       'unsupported',
     );
+    expect(logged[0]).toEqual(['event stream: busy', 'a'.repeat(32)]);
     // Jittered exponential backoff: 1 s, 2 s before the third failure.
     expect(sleeps).toEqual([1000, 2000]);
     const aborted = new AbortController();
@@ -781,6 +786,41 @@ describe('Listener', () => {
     expect(reason).toContain('boom');
     expect(reason).not.toContain('PERSONALSECRET');
     expect(reason.length).toBeLessThanOrEqual(1900);
+  });
+
+  it('reports a failed claim with its trace ID', async () => {
+    const { api: base } = fakeApi({ claimable: [lease('T')] });
+    let failures = 1;
+    const api: ListenApi = {
+      request: async <T>(method: string, p: string, options?: object) => {
+        if (p.endsWith('/claim-batch') && failures-- > 0)
+          throw new CliError('Broken', 'broken', 1, {
+            status: 500,
+            traceId: 'a'.repeat(32),
+          });
+        return base.request<T>(method, p, options);
+      },
+    };
+    const spawner = fakeSpawner();
+    const { listener, events } = makeListener({
+      api,
+      spawner,
+      once: true,
+      events: snapshotSource([lease('T')]),
+    });
+    const running = listener.run();
+    await until(() => spawner.procs.length === 1);
+    spawner.procs[0].exit(0);
+    await running;
+    const failed = events.find((e) => e.name === 'claim_failed');
+    expect(failed?.data).toEqual({
+      projectId: P,
+      message: 'Broken',
+      traceId: 'a'.repeat(32),
+    });
+    expect(describeListenEvent('claim_failed', failed?.data ?? {})).toBe(
+      `Claim failed in ${P}: Broken (Trace ID: ${'a'.repeat(32)})`,
+    );
   });
 
   it('never fails a lease when its state cannot be checked after the agent exited', async () => {

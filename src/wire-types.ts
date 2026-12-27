@@ -399,6 +399,21 @@ export interface SpecificationReview {
   describeDone: boolean;
 }
 
+/**
+ * Where the time of a workspace command or file write went, in whole
+ * milliseconds. The three parts add up to `totalMs`.
+ */
+export interface HarnessTiming {
+  /** From the moment the Platform API received the request to its answer. */
+  totalMs: number;
+  /** Waits for a free slot, a shared login or a retry. */
+  queueMs: number;
+  /** The rest: checks, network and finding the target. */
+  transportMs: number;
+  /** Run time of the command itself. */
+  commandMs: number;
+}
+
 /** Response of `POST .../workspace/exec`. */
 export interface WorkspaceExecResult {
   exitCode: number | null;
@@ -407,4 +422,16 @@ export interface WorkspaceExecResult {
   truncated: boolean;
   timedOut?: boolean;
   durationMs: number;
+  /** Missing when the server or the target is too old to report it. */
+  timing?: HarnessTiming;
+}
+
+/** Response of `PUT .../workspace/file`. */
+export interface WorkspaceWriteResult {
+  path: string;
+  sha256: string;
+  bytes: number;
+  created: boolean;
+  /** Missing when the server or the target is too old to report it. */
+  timing?: HarnessTiming;
 }
