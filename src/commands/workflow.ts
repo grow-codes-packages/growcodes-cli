@@ -6,6 +6,7 @@
 import { flagBool, flagNumber, flagString } from '../args.js';
 import { CliError, EXIT_CODES, usageError } from '../errors.js';
 import { waitForLeasesOnStream } from '../listen/wait.js';
+import { longCall } from '../long-call.js';
 import { renderTable } from '../output.js';
 import {
   HARNESS_MAX_PARALLEL_LEASES,
@@ -38,6 +39,9 @@ import {
   seg,
 } from './helpers.js';
 import type { CommandContext, CommandDef } from './types.js';
+
+/** A node tool may run 600 s; the server waits up to 630 s for its answer. */
+const NODE_TOOL_TIMEOUT_MS = 645_000;
 
 /** Lease statuses accepted by `workflow nodes --status`. */
 export const LEASE_STATUSES: readonly HarnessLeaseStatus[] = [
@@ -771,13 +775,18 @@ export const workflowCommands: CommandDef[] = [
       const body: HarnessNodeToolCallRequest = {
         arguments: args as Record<string, unknown>,
       };
-      const result = await ctx
-        .api()
-        .request<HarnessNodeToolCallResult>(
-          'POST',
-          await nodesPath(ctx, `${seg(leaseId)}/tools/${seg(toolName)}`),
-          { body },
-        );
+      const result = await longCall<HarnessNodeToolCallResult>(ctx, {
+        tool: 'grow_call_node_tool',
+        args: {
+          projectId: await ctx.projectId(),
+          leaseId,
+          tool: toolName,
+          ...body,
+        },
+        path: await nodesPath(ctx, `${seg(leaseId)}/tools/${seg(toolName)}`),
+        body,
+        timeoutMs: NODE_TOOL_TIMEOUT_MS,
+      });
       if (result && result.ok === false) {
         throw new CliError(
           result.error?.message ?? 'The node tool failed',

@@ -198,6 +198,10 @@ for service work that explicitly reports a pending start. It never retries an ac
 `exec` stops a command after 120 s unless you pass `--timeout`. When output was cut, `exec` says so on
 stderr (`truncated: true` with `--json`).
 
+A command with a `--timeout` above 120 s and `workflow call-tool` go over the event stream of the Grow MCP
+server, because a request without any data ends after about two minutes. When no answer arrives, the error
+code is `no_answer`: the call may still run, so check its effect before you repeat it.
+
 `exec` and `put` take `--timing` to show where the time went, on stderr:
 
 ```sh

@@ -6,6 +6,19 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Fixed
+
+- `workflow call-tool` and `workspace|stack-vm exec` with a `--timeout` above 120 s get their real answer
+  when they take minutes (GRO-3321). `call-tool` gave up after 60 s, and Cloudflare ends a request that
+  is silent for about two minutes. Both now use the event stream of the Grow MCP server, and a plain
+  request when the stream is not available.
+
+### Changed
+
+- A write or command without an answer fails with the code `no_answer` (before: `network_error`, or the
+  HTML page of the proxy). The text says that the call may still run and to check its effect before it is
+  repeated.
+
 ## [0.9.2] - 2026-12-27
 
 ### Changed
