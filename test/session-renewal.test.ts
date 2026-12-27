@@ -117,6 +117,21 @@ describe('renewal with a misbehaving credential store', () => {
     expect(state.revoked).toBe(false);
   });
 
+  it('settled() waits until a running renewal is saved (GRO-3306)', async () => {
+    const { f, shared, process, signIn } = setup();
+    const session = process();
+    await signIn(session);
+    await session.settled(); // nothing running: resolves at once
+    f.clock.now += HOUR - 60_000;
+    const renewal = session.getToken();
+    await expect
+      .poll(() => fs.existsSync(session.refreshLockFile), { interval: 1 })
+      .toBe(true);
+    await session.settled();
+    expect([...shared.data.values()].join()).toContain('grow_hrt_2');
+    expect(await renewal).toBe('grow_hat_2');
+  });
+
   it('a process that cannot read the store keeps its valid key and never renews from memory', async () => {
     const { state, f, process, signIn } = setup();
     let readable = true;

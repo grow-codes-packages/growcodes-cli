@@ -608,8 +608,16 @@ export function nodeAgentSpawner(
       child.on('close', (code) => finish(code));
       child.stdin?.on('error', () => undefined);
       child.stdin?.end(plan.stdin);
-      /** Signals the child (its whole process group on POSIX). */
+      /** Signals the child and its own children (process group, or tree). */
       const signal = (sig: NodeJS.Signals): void => {
+        if (platform === 'win32' && child.pid) {
+          // child.kill() would end only cmd.exe and leave the agent running.
+          spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
+            stdio: 'ignore',
+            windowsHide: true,
+          }).on('error', () => child.kill(sig));
+          return;
+        }
         try {
           if (platform !== 'win32' && child.pid) process.kill(-child.pid, sig);
           else child.kill(sig);

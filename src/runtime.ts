@@ -78,6 +78,11 @@ export interface Runtime extends PathEnv {
    * is called. While subscribed, the default "exit on Ctrl+C" is off.
    */
   onInterrupt?(handler: () => void): () => void;
+  /**
+   * Ends the process after `ms` if something still keeps it alive; a process
+   * with nothing left to do ends at once (absent in tests).
+   */
+  exitWithin?(ms: number): void;
 }
 
 /**
@@ -226,6 +231,9 @@ export function createNodeRuntime(): Runtime {
         process.off('SIGINT', handler);
         process.off('SIGTERM', handler);
       };
+    },
+    exitWithin(ms) {
+      setTimeout(() => process.exit(), ms).unref();
     },
   };
 }

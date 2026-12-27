@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { describe, expect, it } from 'vitest';
 import {
   authorizedFetch,
@@ -99,6 +100,123 @@ describe('bridgeTransports', () => {
     await bridgeTransports(local, remote, (l) => logs.push(l));
     expect(local.closed).toBe(true);
     expect(logs[0]).toContain('boom');
+  });
+});
+
+describe('bridgeTransports ends with its harness (GRO-3306)', () => {
+  /** Starts a bridge with watched streams. */
+  async function start(extra: { drainMs?: number; terminateMs?: number } = {}) {
+    const local = fakeTransport();
+    const remote = fakeTransport();
+    const input = new EventEmitter();
+    const output = new EventEmitter();
+    let interrupt = (): void => undefined;
+    let subscribed = true;
+    let ended = false;
+    const done = bridgeTransports(local, remote, () => undefined, {
+      input,
+      output,
+      onInterrupt: (handler) => {
+        interrupt = handler;
+        return () => (subscribed = false);
+      },
+      ...extra,
+    }).then(() => {
+      ended = true;
+    });
+    await tick();
+    return {
+      local,
+      remote,
+      input,
+      output,
+      done,
+      interrupt: () => interrupt(),
+      isEnded: () => ended,
+      isSubscribed: () => subscribed,
+    };
+  }
+
+  it('stops when stdin ends and nothing is running', async () => {
+    const b = await start();
+    b.input.emit('end');
+    await b.done;
+    expect(b.local.closed && b.remote.closed).toBe(true);
+    expect(b.isSubscribed()).toBe(false);
+  });
+
+  it('stops when stdin closes without an end', async () => {
+    const b = await start();
+    b.input.emit('close');
+    await b.done;
+    expect(b.remote.closed).toBe(true);
+  });
+
+  it('delivers the answer of a running request first', async () => {
+    const b = await start();
+    b.local.onmessage?.({ jsonrpc: '2.0', id: 1, method: 'tools/call' });
+    b.input.emit('end');
+    await tick();
+    expect(b.isEnded()).toBe(false);
+    b.remote.onmessage?.({ jsonrpc: '2.0', id: 1, result: {} });
+    await b.done;
+    expect(b.local.sent).toEqual([{ jsonrpc: '2.0', id: 1, result: {} }]);
+  });
+
+  it('does not wait longer than the limit for a running request', async () => {
+    const b = await start({ drainMs: 30 });
+    b.local.onmessage?.({ jsonrpc: '2.0', id: 1, method: 'tools/call' });
+    b.input.emit('end');
+    await b.done;
+    expect(b.local.sent).toEqual([]);
+    expect(b.remote.closed).toBe(true);
+  });
+
+  it('does not wait for a cancelled request', async () => {
+    const b = await start();
+    b.local.onmessage?.({ jsonrpc: '2.0', id: 1, method: 'tools/call' });
+    b.local.onmessage?.({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 1 },
+    });
+    b.input.emit('end');
+    await b.done;
+    expect(b.remote.closed).toBe(true);
+  });
+
+  it('stops at once when stdout is broken or on Ctrl+C', async () => {
+    for (const stop of ['output', 'interrupt'] as const) {
+      const b = await start();
+      b.local.onmessage?.({ jsonrpc: '2.0', id: 1, method: 'tools/call' });
+      if (stop === 'output') b.output.emit('error', new Error('EPIPE'));
+      else b.interrupt();
+      await b.done;
+      expect(b.remote.closed).toBe(true);
+    }
+  });
+
+  it('keeps running while stdin is open', async () => {
+    const b = await start();
+    b.local.onmessage?.({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    b.remote.onmessage?.({ jsonrpc: '2.0', id: 1, result: {} });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(b.isEnded()).toBe(false);
+    b.input.emit('end');
+    await b.done;
+  });
+
+  it('ends the session on the server, but does not hang on it', async () => {
+    const b = await start({ terminateMs: 20 });
+    let calls = 0;
+    b.remote.terminateSession = () => {
+      calls += 1;
+      return new Promise(() => undefined);
+    };
+    b.input.emit('end');
+    await b.done;
+    expect(calls).toBe(1);
+    expect(b.remote.closed).toBe(true);
   });
 });
 

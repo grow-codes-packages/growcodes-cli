@@ -16,6 +16,8 @@ export interface MessageTransport {
   start(): Promise<void>;
   send(message: JsonRpcMessage): Promise<void>;
   close(): Promise<void>;
+  /** Ends the session on the server (streamable HTTP transport only). */
+  terminateSession?(): Promise<void>;
   onmessage?: (message: JsonRpcMessage) => void;
   onclose?: () => void;
   onerror?: (error: Error) => void;
@@ -107,46 +109,131 @@ export function errorReply(
   };
 }
 
+/** What tells the bridge that the harness is gone, and how long it waits. */
+export interface BridgeOptions {
+  /**
+   * Stream the harness writes to (stdin). The SDK's stdio transport does not
+   * watch for its end, so without it the bridge would outlive the harness.
+   */
+  input?: Pick<NodeJS.EventEmitter, 'once'>;
+  /** Stream the harness reads from (stdout); an error means it is gone. */
+  output?: Partial<Pick<NodeJS.EventEmitter, 'on'>>;
+  /** Subscribes to Ctrl+C and SIGTERM; returns the unsubscribe function. */
+  onInterrupt?: (handler: () => void) => () => void;
+  /** How long requests still running at the end of the input may take. */
+  drainMs?: number;
+  /** How long ending the session on the server may take. */
+  terminateMs?: number;
+}
+
 /**
- * Pipes messages both ways until either side closes.
+ * Waits for a promise, but not longer than `ms`. Never rejects.
+ *
+ * @param work - Promise.
+ * @param ms - Limit in milliseconds.
+ */
+function atMost(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work
+      .catch(() => undefined)
+      .then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+  });
+}
+
+/**
+ * Pipes messages both ways until either side closes, the harness closes its
+ * end of stdin or stdout, or the process is asked to stop.
  *
  * @param local - Transport facing the harness (stdio).
  * @param remote - Transport facing Grow (HTTP).
  * @param log - Diagnostics sink (stderr; never stdout, which carries MCP).
+ * @param options - Streams and signals that end the bridge, and time limits.
  */
 export async function bridgeTransports(
   local: MessageTransport,
   remote: MessageTransport,
   log: (line: string) => void,
+  options: BridgeOptions = {},
 ): Promise<void> {
   await new Promise<void>((resolve) => {
     let closed = false;
+    let inputEnded = false;
+    let drainTimer: NodeJS.Timeout | undefined;
+    let unsubscribe: (() => void) | undefined;
+    /** Ids of requests the harness still waits for. */
+    const pending = new Set<unknown>();
     /** Closes both sides once. */
     const shutdown = (): void => {
       if (closed) return;
       closed = true;
-      void Promise.allSettled([local.close(), remote.close()]).then(() =>
-        resolve(),
-      );
+      clearTimeout(drainTimer);
+      const ended = remote.terminateSession
+        ? atMost(remote.terminateSession(), options.terminateMs ?? 2_000)
+        : Promise.resolve();
+      void ended
+        .then(() => Promise.allSettled([local.close(), remote.close()]))
+        .then(() => {
+          unsubscribe?.();
+          resolve();
+        });
     };
+    /** Marks a request as answered; the last one ends a finished bridge. */
+    const answered = (id: unknown): void => {
+      pending.delete(id);
+      if (inputEnded && pending.size === 0) shutdown();
+    };
+    /** No more requests can come: finish the running ones, then stop. */
+    const onInputEnd = (): void => {
+      if (inputEnded) return;
+      inputEnded = true;
+      if (pending.size === 0) shutdown();
+      else drainTimer = setTimeout(shutdown, options.drainMs ?? 10_000);
+    };
+    options.input?.once('end', onInputEnd);
+    options.input?.once('close', onInputEnd);
+    options.output?.on?.('error', shutdown);
+    unsubscribe = options.onInterrupt?.(shutdown);
     local.onmessage = (message) => {
+      const isRequest = 'id' in message && 'method' in message;
+      if (isRequest) pending.add(message.id);
+      else if (message.method === 'notifications/cancelled')
+        // A cancelled request gets no reply.
+        answered((message.params as { requestId?: unknown })?.requestId);
       remote.send(message).catch((error: unknown) => {
+        if (closed) return;
         log(
           `growcodes mcp: ${redactSecrets(String((error as Error)?.message ?? error))}`,
         );
         const reply = errorReply(message, error);
-        if (reply) void local.send(reply).catch(() => undefined);
+        if (!reply) return;
+        void local
+          .send(reply)
+          .catch(() => undefined)
+          .then(() => answered(message.id));
       });
     };
     remote.onmessage = (message) => {
-      void local.send(message).catch(() => undefined);
+      const isReply = 'id' in message && !('method' in message);
+      void local
+        .send(message)
+        .catch(() => undefined)
+        .then(() => {
+          if (isReply) answered(message.id);
+        });
     };
     local.onclose = shutdown;
     remote.onclose = shutdown;
     local.onerror = (error) =>
       log(`growcodes mcp (stdio): ${redactSecrets(error.message)}`);
-    remote.onerror = (error) =>
-      log(`growcodes mcp (remote): ${redactSecrets(error.message)}`);
+    remote.onerror = (error) => {
+      // Closing aborts the open event stream; that is not a problem.
+      if (!closed)
+        log(`growcodes mcp (remote): ${redactSecrets(error.message)}`);
+    };
     Promise.all([remote.start(), local.start()]).catch((error: unknown) => {
       log(
         `growcodes mcp: ${redactSecrets(String((error as Error)?.message ?? error))}`,
