@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { CliError } from '../errors.js';
+import { CliError, errorFacts } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { redactSecrets } from '../redact.js';
 import {
@@ -283,7 +283,7 @@ export class Listener {
     this.status();
     const receive = this.receive().catch((error: unknown) => {
       this.options.reporter.event('error', {
-        message: redactSecrets((error as Error)?.message ?? String(error)),
+        ...errorFacts(error),
         ...(error instanceof CliError ? { code: error.code } : {}),
       });
       this.fatal = error;
@@ -570,7 +570,7 @@ export class Listener {
       } catch (error) {
         this.options.reporter.event('claim_failed', {
           projectId,
-          message: redactSecrets((error as Error)?.message ?? String(error)),
+          ...errorFacts(error),
         });
         if (error instanceof CliError && [401, 403].includes(error.status ?? 0))
           throw error;
@@ -726,7 +726,7 @@ export class Listener {
     } catch (error) {
       this.options.reporter.event('error', {
         leaseId: lease.leaseId,
-        message: redactSecrets((error as Error)?.message ?? String(error)),
+        ...errorFacts(error),
       });
       outcome = job.killedByUser
         ? await this.release(job)
@@ -841,7 +841,7 @@ export class Listener {
     } catch (error) {
       this.options.reporter.event('error', {
         leaseId: job.lease.leaseId,
-        message: redactSecrets((error as Error)?.message ?? String(error)),
+        ...errorFacts(error),
       });
       return null;
     }
@@ -954,7 +954,7 @@ export class Listener {
         } catch (error) {
           this.options.reporter.event('heartbeat_failed', {
             projectId,
-            message: redactSecrets((error as Error)?.message ?? String(error)),
+            ...errorFacts(error),
           });
           continue;
         }
@@ -992,7 +992,7 @@ export class Listener {
           projects = await this.options.listProjects();
         } catch (error) {
           this.options.reporter.event('error', {
-            message: redactSecrets((error as Error)?.message ?? String(error)),
+            ...errorFacts(error),
           });
           await this.options.sleep(10_000, this.lifetime.signal);
           continue;
@@ -1031,7 +1031,7 @@ export class Listener {
             throw error;
           this.options.reporter.event('error', {
             projectId,
-            message: redactSecrets((error as Error)?.message ?? String(error)),
+            ...errorFacts(error),
           });
         }
         // Never spin when the server answers early with nothing.

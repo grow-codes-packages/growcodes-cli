@@ -138,12 +138,15 @@ describe('device token polling', () => {
   it('fails on access_denied with exit code 3', async () => {
     const { d } = deps([
       route('POST', `${BASE}/oauth/token`, () =>
-        json({ error: 'access_denied' }, 400),
+        json({ error: 'access_denied' }, 400, {
+          'x-trace-id': 'a'.repeat(32),
+        }),
       ),
     ]);
     await expect(pollDeviceToken(d, DEVICE)).rejects.toMatchObject({
       code: 'access_denied',
       exitCode: 3,
+      traceId: 'a'.repeat(32),
     });
   });
 
@@ -226,6 +229,7 @@ describe('refresh and revoke', () => {
         json(
           { error: 'invalid_grant', error_description: 'grow_hrt_OLD reused' },
           400,
+          { 'x-trace-id': 'b'.repeat(32) },
         ),
       ),
     ]);
@@ -233,6 +237,7 @@ describe('refresh and revoke', () => {
       (e: unknown) => e,
     )) as CliError;
     expect(error.exitCode).toBe(3);
+    expect(error.traceId).toBe('b'.repeat(32));
     expect(error.message).not.toContain('grow_hrt_OLD');
   });
 

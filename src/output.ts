@@ -156,6 +156,7 @@ export function formatError(error: unknown, json: boolean): string {
         ...(cli?.details !== undefined
           ? { details: redactValue(cli.details) }
           : {}),
+        ...(cli?.traceId ? { traceId: cli.traceId } : {}),
       },
     });
   }
@@ -163,5 +164,6 @@ export function formatError(error: unknown, json: boolean): string {
     cli?.details !== undefined
       ? `\n${redactSecrets(JSON.stringify(cli.details, null, 2))}`
       : '';
-  return `error: ${message}${cli && cli.code !== 'invalid_argument' ? ` (${cli.code})` : ''}${details}`;
+  const trace = cli?.traceId ? `\nTrace ID: ${cli.traceId}` : '';
+  return `error: ${message}${cli && cli.code !== 'invalid_argument' ? ` (${cli.code})` : ''}${details}${trace}`;
 }

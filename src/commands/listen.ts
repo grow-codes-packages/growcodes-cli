@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { flagBool, flagNumber, flagString } from '../args.js';
 import { ENV } from '../constants.js';
-import { CliError, EXIT_CODES, usageError } from '../errors.js';
+import { CliError, EXIT_CODES, errorLine, usageError } from '../errors.js';
 import {
   LISTEN_AGENTS,
   buildAgentPlan,
@@ -201,13 +201,13 @@ export function describeListenEvent(
         ? 'Stopping the agents and releasing their leases…'
         : `Stopping: no new work; waiting for ${String(data.running ?? 0)} running job(s). Ctrl+C again stops them.`;
     case 'claim_failed':
-      return `Claim failed in ${String(data.projectId)}: ${String(data.message)}`;
+      return `Claim failed in ${String(data.projectId)}: ${errorLine(data)}`;
     case 'heartbeat_failed':
-      return `Heartbeat failed in ${String(data.projectId)}: ${String(data.message)}`;
+      return `Heartbeat failed in ${String(data.projectId)}: ${errorLine(data)}`;
     case 'warning':
       return `Warning: ${String(data.message)}`;
     case 'error':
-      return `Error${lease ? ` (${lease})` : ''}: ${String(data.message)}`;
+      return `Error${lease ? ` (${lease})` : ''}: ${errorLine(data)}`;
     default:
       return `${name} ${JSON.stringify(data)}`;
   }
@@ -471,7 +471,8 @@ export const listenCommands: CommandDef[] = [
         fetch: ctx.rt.fetch,
         tokens: ctx.session,
         projectIds,
-        log: (line) => reporter.event('error', { message: line }),
+        log: (message, traceId) =>
+          reporter.event('error', { message, ...(traceId ? { traceId } : {}) }),
       });
       const listener = new Listener({
         api: ctx.api(),

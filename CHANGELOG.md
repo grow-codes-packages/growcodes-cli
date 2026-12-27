@@ -6,6 +6,22 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Added
+
+- `workspace exec|put` and `stack-vm exec|put` take `--timing`: one line on stderr says how long the call
+  waited (queue), travelled (transport) and ran (command). `--json` always includes `timing` when the
+  server sends it.
+- Errors of the Platform API show their trace ID (`Trace ID: …`; `error.traceId` with `--json`, `traceId`
+  in the events of `growcodes listen`). Send it to support with the time and the command. Servers that
+  do not send one work as before.
+- `grow-implement-code` (skills) explains `timing` and the trace ID.
+
+### Fixed
+
+- Help texts, README and skills name the real limits of `exec`: a sandbox command ends after 280 s and
+  keeps the first 128 KB of each output stream, a command on a stack service ends after 600 s and keeps
+  the last 64 KB. The limits themselves did not change.
+
 ## [0.8.0] - 2026-12-24
 
 ### Changed

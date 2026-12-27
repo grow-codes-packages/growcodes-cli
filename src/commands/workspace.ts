@@ -6,11 +6,16 @@
 import { flagBool, flagNumber, flagString, type FlagSpec } from '../args.js';
 import {
   EXEC_TIMEOUT_MAX_SECONDS,
+  SANDBOX_EXEC_MAX_SECONDS,
   WORKSPACE_FILE_MAX_BYTES,
 } from '../constants.js';
 import { usageError } from '../errors.js';
 import { writeFileAtomic } from '../fs-utils.js';
-import type { WorkspaceExecResult } from '../wire-types.js';
+import type {
+  HarnessTiming,
+  WorkspaceExecResult,
+  WorkspaceWriteResult,
+} from '../wire-types.js';
 import {
   FILE_FLAG,
   YES_FLAG,
@@ -179,6 +184,10 @@ interface Family {
   flags: FlagSpec;
   /** Name of the patch subcommand. */
   patchWord: string;
+  /** Longest run of a command on this target (seconds). */
+  execMaxSeconds: number;
+  /** What the server keeps of each output stream. */
+  outputLimit: string;
 }
 
 /** Sandbox family. */
@@ -189,6 +198,8 @@ const SANDBOX: Family = {
   target: sandboxTarget,
   flags: SANDBOX_ID_FLAG,
   patchWord: 'patch',
+  execMaxSeconds: SANDBOX_EXEC_MAX_SECONDS,
+  outputLimit: 'the first 128 KB',
 };
 
 /** Stack VM family. */
@@ -201,6 +212,8 @@ const STACK_VM: Family = {
   }),
   flags: {},
   patchWord: 'update-service-file',
+  execMaxSeconds: EXEC_TIMEOUT_MAX_SECONDS,
+  outputLimit: 'the last 64 KB',
 };
 
 /**
@@ -213,13 +226,42 @@ async function wsPath(ctx: CommandContext, leaf: string): Promise<string> {
   return `projects/${seg(await ctx.projectId())}/workspace/${leaf}`;
 }
 
+/** `--timing` flag (`exec` and `put`). */
+const TIMING_FLAG: FlagSpec = {
+  timing: {
+    type: 'boolean',
+    description:
+      'Show where the time went, on stderr (--json always includes it)',
+  },
+};
+
+/**
+ * Prints the time split when `--timing` asks for it.
+ *
+ * @param ctx - Command context.
+ * @param timing - Times of the answer, if the server sent them.
+ */
+function printTiming(ctx: CommandContext, timing?: HarnessTiming): void {
+  if (!flagBool(ctx.args.flags, 'timing')) return;
+  ctx.out.info(
+    timing
+      ? `[total ${timing.totalMs} ms = queue ${timing.queueMs} ms + transport ${timing.transportMs} ms + command ${timing.commandMs} ms]`
+      : '[the server did not report times]',
+  );
+}
+
 /**
  * Prints an exec result and returns the remote exit code.
  *
  * @param ctx - Command context.
  * @param result - Exec result.
+ * @param outputLimit - What the server keeps of each stream.
  */
-function printExec(ctx: CommandContext, result: WorkspaceExecResult): number {
+function printExec(
+  ctx: CommandContext,
+  result: WorkspaceExecResult,
+  outputLimit: string,
+): number {
   if (ctx.out.json) {
     ctx.out.result(result);
   } else {
@@ -231,8 +273,12 @@ function printExec(ctx: CommandContext, result: WorkspaceExecResult): number {
       ctx.rt.io.stderr.write(
         result.stderr.endsWith('\n') ? result.stderr : `${result.stderr}\n`,
       );
-    if (result.truncated) ctx.out.info('[output truncated at 256 KB]');
+    if (result.truncated)
+      ctx.out.info(
+        `[output truncated: only ${outputLimit} of each stream are kept]`,
+      );
     if (result.timedOut) ctx.out.info('[command timed out]');
+    printTiming(ctx, result.timing);
   }
   if (result.timedOut) return 124;
   if (typeof result.exitCode === 'number')
@@ -286,11 +332,12 @@ function familyCommands(f: Family): CommandDef[] {
     {
       path: [f.word, 'put'],
       summary: 'Write a whole file (local file or stdin)',
-      usage: `${f.word} put ${f.targetUsage}<path> --file <local|-> [--expected-sha256 <hex|absent>] [--no-create-dirs]`,
+      usage: `${f.word} put ${f.targetUsage}<path> --file <local|-> [--expected-sha256 <hex|absent>] [--no-create-dirs] [--timing]`,
       maxArgs: o + 1,
       flags: {
         ...f.flags,
         ...FILE_FLAG,
+        ...TIMING_FLAG,
         'expected-sha256': {
           type: 'string',
           description:
@@ -325,11 +372,16 @@ function familyCommands(f: Family): CommandDef[] {
         };
         const result = await ctx
           .api()
-          .request('PUT', await wsPath(ctx, 'file'), { body });
+          .request<WorkspaceWriteResult | null>(
+            'PUT',
+            await wsPath(ctx, 'file'),
+            { body },
+          );
         ctx.out.result(
           result ?? { written: true, path, bytes: bytes.length },
           () => `Wrote ${bytes.length} bytes to ${path}.`,
         );
+        printTiming(ctx, result?.timing);
       },
     },
     {
@@ -519,17 +571,18 @@ function familyCommands(f: Family): CommandDef[] {
     },
     {
       path: [f.word, 'exec'],
-      summary:
-        'Run a shell command (no SSH; ≤ 600 s; exit code is passed through)',
-      usage: `${f.word} exec ${f.targetUsage}[--cwd <dir>] [--timeout <s>] -- <command…>`,
+      summary: `Run a shell command (no SSH; ≤ ${f.execMaxSeconds} s; exit code is passed through)`,
+      usage: `${f.word} exec ${f.targetUsage}[--cwd <dir>] [--timeout <s>] [--timing] -- <command…>`,
       maxArgs: o + 1,
       allowRest: true,
+      details: `Output: ${f.outputLimit} of stdout and of stderr are kept.`,
       flags: {
         ...f.flags,
+        ...TIMING_FLAG,
         cwd: { type: 'string', description: 'Working directory' },
         timeout: {
           type: 'number',
-          description: `Timeout in seconds (max ${EXEC_TIMEOUT_MAX_SECONDS})`,
+          description: `Timeout in seconds (default 120, max ${f.execMaxSeconds})`,
         },
       },
       async run(ctx) {
@@ -565,7 +618,7 @@ function familyCommands(f: Family): CommandDef[] {
             body,
             timeoutMs: (timeoutSeconds + 30) * 1000,
           });
-        return printExec(ctx, result);
+        return printExec(ctx, result, f.outputLimit);
       },
     },
     {

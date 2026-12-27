@@ -2,7 +2,7 @@
  * Platform API HTTP client: bearer auth, client attribution headers, no
  * credentialed redirects, structured error mapping.
  */
-import { PLATFORM_API_BASE_PATH } from './constants.js';
+import { PLATFORM_API_BASE_PATH, TRACE_ID_HEADER } from './constants.js';
 import { CliError, EXIT_CODES, usageError } from './errors.js';
 import { redactSecrets } from './redact.js';
 import { VERSION } from './version.js';
@@ -135,16 +135,30 @@ export function parseErrorBody(
 }
 
 /**
+ * Reads the trace ID of an answer.
+ *
+ * @param response - Fetch response.
+ * @returns 32 hex characters, or undefined when the header is absent (older
+ * servers) or malformed.
+ */
+export function traceIdOf(response: Response): string | undefined {
+  const value = response.headers.get(TRACE_ID_HEADER);
+  return value && /^[0-9a-f]{32}$/.test(value) ? value : undefined;
+}
+
+/**
  * Maps an HTTP failure to a CliError with the right exit code.
  *
  * @param status - HTTP status.
  * @param body - Parsed body.
  * @param retryAfter - Retry-After header.
+ * @param traceId - Trace ID of the answer.
  */
 export function httpError(
   status: number,
   body: unknown,
   retryAfter?: string | null,
+  traceId?: string,
 ): CliError {
   const { code, message } = parseErrorBody(body, status);
   const safe = redactSecrets(message);
@@ -153,7 +167,7 @@ export function httpError(
       `${safe}. ${BLOCKED_HINTS[code]}`,
       code,
       EXIT_CODES.blocked,
-      { status },
+      { status, traceId },
     );
   }
   if (status === 401) {
@@ -161,7 +175,7 @@ export function httpError(
       `${safe}. Run \`growcodes login\`.`,
       code,
       EXIT_CODES.auth,
-      { status },
+      { status, traceId },
     );
   }
   if (status === 429) {
@@ -169,14 +183,18 @@ export function httpError(
       `Rate limited${retryAfter ? `; retry after ${retryAfter} s` : ''}`,
       code === `http_${status}` ? 'rate_limited' : code,
       EXIT_CODES.remote,
-      { status },
+      { status, traceId },
     );
   }
   const details =
     body && typeof body === 'object' && 'errors' in (body as object)
       ? (body as Record<string, unknown>).errors
       : undefined;
-  return new CliError(safe, code, EXIT_CODES.remote, { status, details });
+  return new CliError(safe, code, EXIT_CODES.remote, {
+    status,
+    details,
+    traceId,
+  });
 }
 
 /**
@@ -222,6 +240,9 @@ const STACK_POLL_MS = 10_000;
 
 /** Platform API client. */
 export class ApiClient {
+  /** Trace ID of the last answer: for failures reported in a 2xx body. */
+  lastTraceId?: string;
+
   /**
    * @param apiUrl - Normalised API origin.
    * @param fetchImpl - fetch implementation.
@@ -276,6 +297,8 @@ export class ApiClient {
           continue;
         }
       }
+      const traceId = traceIdOf(response);
+      this.lastTraceId = traceId;
       const body = await readBody(response);
       if (
         response.status === 409 &&
@@ -288,6 +311,7 @@ export class ApiClient {
             'The stack is still starting after 25 minutes. Check stack status before retrying.',
             'stack_start_timeout',
             EXIT_CODES.remote,
+            { traceId },
           );
         }
         await new Promise<void>((resolve) =>
@@ -300,6 +324,7 @@ export class ApiClient {
           response.status,
           body,
           response.headers.get('retry-after'),
+          traceId,
         );
       }
       return body as T;

@@ -62,6 +62,7 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.HarnessNodeToolCallResult>().toEqualTypeOf<contract.HarnessNodeToolCallResult>();
     expectTypeOf<local.HarnessClaimResult>().toEqualTypeOf<contract.HarnessClaimResult>();
     expectTypeOf<local.HarnessSubmitResult>().toEqualTypeOf<contract.HarnessSubmitResult>();
+    expectTypeOf<local.HarnessTiming>().toEqualTypeOf<contract.HarnessTiming>();
     expectTypeOf<local.HarnessRunListStatus>().toEqualTypeOf<contract.HarnessRunListStatus>();
     expectTypeOf<local.HarnessRunSummary>().toEqualTypeOf<contract.HarnessRunSummary>();
     expectTypeOf<local.HarnessRunList>().toEqualTypeOf<contract.HarnessRunList>();

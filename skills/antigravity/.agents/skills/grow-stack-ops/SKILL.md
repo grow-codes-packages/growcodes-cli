@@ -26,7 +26,8 @@ live domain is not part of this: the owner publishes in User Panel (the `grow-sa
 | Run a command on a service                  | `grow_stack_vm_exec`                                                             | `growcodes stack-vm exec <service> -- <command>`                                   |
 
 `grow_stack_vm_update_service_file` and `grow_stack_vm_exec` are the workspace tools with
-`target: "service:<name>"`; the same limits apply (2 MB files, 256 KB output per stream, 600 s timeout).
+`target: "service:<name>"`. Limits on a service: 2 MB files, the last 64 KB of each output stream and
+600 s per command (in the sandbox: the first 128 KB and 280 s).
 
 ## Rules
 

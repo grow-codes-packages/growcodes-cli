@@ -701,6 +701,7 @@ export const workflowCommands: CommandDef[] = [
           EXIT_CODES.remote,
           {
             details: result.errors ?? [],
+            traceId: ctx.api().lastTraceId,
           },
         );
       }
@@ -784,6 +785,7 @@ export const workflowCommands: CommandDef[] = [
           EXIT_CODES.remote,
           {
             details: result.result,
+            traceId: ctx.api().lastTraceId,
           },
         );
       }
