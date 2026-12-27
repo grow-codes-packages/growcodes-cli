@@ -18,6 +18,15 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ### Fixed
 
+- The CLI is no longer signed out while it works (GRO-3280). When several `growcodes` processes shared
+  one sign-in and one of them could not save or read the renewed key (locked keychain, sandboxed agent,
+  slow computer), another one could present the old key and the server ended the connection. Now:
+  - saved sign-ins carry their save time, the newest one wins, and every write is read back;
+  - a process that cannot read the saved sign-in never renews with a key from memory;
+  - a renewed key that cannot be saved stays in use instead of being lost;
+  - the renewal lock stays with a slow process and is never removed by another one;
+  - work goes on with a key that is still valid when a renewal fails for a passing reason.
+- `growcodes login` in another terminal is picked up by running processes.
 - Help texts, README and skills name the real limits of `exec`: a sandbox command ends after 280 s and
   keeps the first 128 KB of each output stream, a command on a stack service ends after 600 s and keeps
   the last 64 KB. The limits themselves did not change.

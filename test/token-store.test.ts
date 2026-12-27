@@ -154,6 +154,13 @@ describe('macOS keychain backend', () => {
     const backend = macosKeychainBackend(f.rt);
     expect(await backend.get('x')).toBeNull();
     await expect(backend.set('x', 's')).rejects.toThrow(/refused/);
+    const locked = makeRuntime({
+      platform: 'darwin',
+      run: () => ({ status: 36, stdout: '', stderr: 'not allowed' }),
+    });
+    await expect(macosKeychainBackend(locked.rt).get('x')).rejects.toThrow(
+      /could not be read/,
+    );
   });
 
   it('is unavailable on other platforms', async () => {
@@ -197,12 +204,18 @@ describe('Linux secret-tool backend', () => {
     );
   });
 
-  it('treats a failed store as an error and an empty lookup as missing', async () => {
+  it('tells a refused store or lookup from a missing entry', async () => {
     const f = makeRuntime({
       run: () => ({ status: 1, stdout: '', stderr: 'no keyring' }),
     });
     await expect(secretServiceBackend(f.rt).set('a', 's')).rejects.toThrow();
-    expect(await secretServiceBackend(f.rt).get('a')).toBeNull();
+    await expect(secretServiceBackend(f.rt).get('a')).rejects.toThrow(
+      /could not be read/,
+    );
+    const empty = makeRuntime({
+      run: () => ({ status: 1, stdout: '', stderr: '' }),
+    });
+    expect(await secretServiceBackend(empty.rt).get('a')).toBeNull();
   });
 });
 
@@ -262,7 +275,7 @@ describe('Windows DPAPI backend', () => {
     ).toBe(false);
   });
 
-  it('returns null when DPAPI cannot decrypt', async () => {
+  it('reports an entry DPAPI cannot decrypt as unreadable', async () => {
     const f = makeRuntime({
       platform: 'win32',
       which: { pwsh: 'pwsh' },
@@ -275,6 +288,6 @@ describe('Windows DPAPI backend', () => {
     });
     const backend = windowsDpapiBackend(f.rt, f.configDir);
     await backend.set('a', 's');
-    expect(await backend.get('a')).toBeNull();
+    await expect(backend.get('a')).rejects.toThrow(/DPAPI/);
   });
 });

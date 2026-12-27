@@ -32,7 +32,10 @@ export interface SecretBackend {
   /** Whether the backend can be used on this machine. */
   available(): Promise<boolean>;
   /**
+   * Reads an entry: null when there is none.
+   *
    * @param account - Entry key (API origin).
+   * @throws When the backend cannot be read (locked, no permission, timeout).
    */
   get(account: string): Promise<string | null>;
   /**
@@ -45,6 +48,19 @@ export interface SecretBackend {
    */
   delete(account: string): Promise<void>;
 }
+
+/** Result of {@link TokenStore.read}. */
+export interface StoreReading {
+  /** Newest credential found, or null. */
+  credential: StoredCredential | null;
+  /** When it was saved (ms); 0 for entries of CLI versions before 0.9.0. */
+  savedAt: number;
+  /** Whether a backend could not be read (it may hold a credential). */
+  unreadable: boolean;
+}
+
+/** Exit status of `security` when the keychain has no such entry. */
+const MACOS_ITEM_NOT_FOUND = 44;
 
 /**
  * Encodes a secret into a shell- and keychain-safe charset.
@@ -141,7 +157,9 @@ export function macosKeychainBackend(rt: Runtime): SecretBackend {
         account,
         '-w',
       ]);
-      if (result.error || result.status !== 0) return null;
+      if (!result.error && result.status === MACOS_ITEM_NOT_FOUND) return null;
+      if (result.error || result.status !== 0)
+        throw new Error('macOS keychain could not be read');
       return fromB64(result.stdout);
     },
     async set(account, secret) {
@@ -189,8 +207,10 @@ export function secretServiceBackend(rt: Runtime): SecretBackend {
         'lookup',
         ...attrs(account),
       ]);
-      if (result.error || result.status !== 0 || !result.stdout.trim())
-        return null;
+      // `secret-tool` ends with 1 and prints nothing when there is no entry.
+      if (result.error || (result.status !== 0 && result.stderr.trim()))
+        throw new Error('Secret Service could not be read');
+      if (result.status !== 0 || !result.stdout.trim()) return null;
       return fromB64(result.stdout);
     },
     async set(account, secret) {
@@ -276,13 +296,7 @@ export function windowsDpapiBackend(
     path.join(configDir, 'credentials.dpapi.json'),
     'windows-dpapi',
     async (secret) => (await runScript(DPAPI_PROTECT, secret)).trim(),
-    async (stored) => {
-      try {
-        return await runScript(DPAPI_UNPROTECT, stored);
-      } catch {
-        return null;
-      }
-    },
+    async (stored) => runScript(DPAPI_UNPROTECT, stored),
     async () => rt.platform === 'win32' && (await findShell()) !== null,
   );
 }
@@ -333,7 +347,10 @@ export class TokenStore {
   }
 
   /**
-   * Saves a credential, falling back to the file when a keychain fails.
+   * Saves a credential, falling back to the file when a keychain fails. Every
+   * write is read back: a keychain may report success without saving. The
+   * entry carries its save time, so an older copy that could not be removed
+   * from another backend never wins (see {@link read}).
    *
    * @param account - API origin.
    * @param credential - Credential to keep.
@@ -343,10 +360,15 @@ export class TokenStore {
     account: string,
     credential: StoredCredential,
   ): Promise<BackendName> {
-    const secret = JSON.stringify(credential);
+    const savedAt = Math.max(
+      this.rt.now(),
+      (await this.read(account)).savedAt + 1,
+    );
+    const secret = JSON.stringify({ ...credential, savedAt });
     for (const backend of await this.candidates()) {
       try {
         await backend.set(account, secret);
+        if ((await backend.get(account)) !== secret) continue;
         for (const other of await this.candidates()) {
           if (other !== backend)
             await other.delete(account).catch(() => undefined);
@@ -364,27 +386,50 @@ export class TokenStore {
   }
 
   /**
-   * Loads the credential of an API origin from the first backend that has it.
+   * Loads the newest credential of an API origin.
    *
    * @param account - API origin.
    */
   async load(account: string): Promise<StoredCredential | null> {
+    return (await this.read(account)).credential;
+  }
+
+  /**
+   * Reads every backend and returns the newest credential. Tells "nothing
+   * stored" apart from "could not be read": a process that cannot see the
+   * stored sign-in must not renew with an older one from memory.
+   *
+   * @param account - API origin.
+   */
+  async read(account: string): Promise<StoreReading> {
+    const newest: StoreReading = {
+      credential: null,
+      savedAt: 0,
+      unreadable: false,
+    };
     for (const backend of await this.candidates()) {
-      let secret: string | null = null;
+      let secret: string | null;
       try {
         secret = await backend.get(account);
       } catch {
-        secret = null;
+        newest.unreadable = true;
+        continue;
       }
       if (!secret) continue;
       try {
-        const parsed = JSON.parse(secret) as StoredCredential;
-        if (parsed && typeof parsed.accessToken === 'string') return parsed;
+        const { savedAt, ...credential } = JSON.parse(
+          secret,
+        ) as StoredCredential & { savedAt?: unknown };
+        if (typeof credential.accessToken !== 'string') continue;
+        const at = typeof savedAt === 'number' ? savedAt : 0;
+        if (newest.credential && at <= newest.savedAt) continue;
+        newest.credential = credential;
+        newest.savedAt = at;
       } catch {
         // corrupt entry: ignore
       }
     }
-    return null;
+    return newest;
   }
 
   /**

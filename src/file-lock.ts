@@ -4,6 +4,7 @@
  * token revokes the whole grant, so only one `growcodes` process (for
  * example one of the agents `growcodes listen` starts) may refresh at a time.
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CliError, EXIT_CODES } from './errors.js';
@@ -12,7 +13,10 @@ import { CliError, EXIT_CODES } from './errors.js';
 export interface FileLockOptions {
   /** Give up after this long (default 30 s). */
   timeoutMs?: number;
-  /** A lock file older than this is left over from a crashed process (default 30 s). */
+  /**
+   * A lock file not touched for this long is left over from a crashed process
+   * (default 30 s). A living holder touches its file, however long it works.
+   */
   staleMs?: number;
   /** Pause between attempts (default 50 ms, jittered). */
   retryMs?: number;
@@ -31,12 +35,13 @@ function pause(ms: number): Promise<void> {
  * Tries to create the lock file.
  *
  * @param file - Lock file.
+ * @param owner - Content that names this holder.
  * @returns True when this process now holds the lock.
  */
-async function tryAcquire(file: string): Promise<boolean> {
+async function tryAcquire(file: string, owner: string): Promise<boolean> {
   try {
     const handle = await fs.open(file, 'wx', 0o600);
-    await handle.writeFile(`${process.pid} ${new Date().toISOString()}\n`);
+    await handle.writeFile(owner);
     await handle.close();
     return true;
   } catch (error) {
@@ -61,8 +66,25 @@ async function tryAcquire(file: string): Promise<boolean> {
  */
 async function clearStale(file: string, staleMs: number): Promise<void> {
   try {
+    const owner = await fs.readFile(file, 'utf8');
     const stat = await fs.stat(file);
-    if (Date.now() - stat.mtimeMs > staleMs) await fs.rm(file, { force: true });
+    if (Date.now() - stat.mtimeMs > staleMs) await release(file, owner);
+  } catch {
+    // gone already
+  }
+}
+
+/**
+ * Removes the lock file, but only while it still belongs to `owner`: another
+ * process may have taken the lock over in the meantime.
+ *
+ * @param file - Lock file.
+ * @param owner - Content the file must have.
+ */
+async function release(file: string, owner: string): Promise<void> {
+  try {
+    if ((await fs.readFile(file, 'utf8')) === owner)
+      await fs.rm(file, { force: true });
   } catch {
     // gone already
   }
@@ -85,7 +107,8 @@ export async function withFileLock<T>(
   const retryMs = options.retryMs ?? 50;
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const deadline = Date.now() + timeoutMs;
-  while (!(await tryAcquire(file))) {
+  const owner = `${process.pid} ${randomUUID()} ${new Date().toISOString()}\n`;
+  while (!(await tryAcquire(file, owner))) {
     if (Date.now() >= deadline) {
       throw new CliError(
         `Another growcodes process holds ${path.basename(file)}; try again`,
@@ -96,9 +119,18 @@ export async function withFileLock<T>(
     await clearStale(file, staleMs);
     await pause(retryMs / 2 + Math.random() * retryMs);
   }
+  const keepAlive = setInterval(
+    () => {
+      const now = new Date();
+      fs.utimes(file, now, now).catch(() => undefined);
+    },
+    Math.max(10, Math.floor(staleMs / 4)),
+  );
+  keepAlive.unref();
   try {
     return await fn();
   } finally {
-    await fs.rm(file, { force: true }).catch(() => undefined);
+    clearInterval(keepAlive);
+    await release(file, owner);
   }
 }
