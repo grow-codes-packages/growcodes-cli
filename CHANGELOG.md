@@ -6,6 +6,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
 ### Added
 
 - `workspace exec|put` and `stack-vm exec|put` take `--timing`: one line on stderr says how long the call
