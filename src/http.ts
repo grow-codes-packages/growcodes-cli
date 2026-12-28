@@ -235,8 +235,54 @@ export function clientHeaders(
  */
 const STACK_OPERATION =
   /^\/?projects\/[^/]+\/(?:workspace\/(?:file|exec|tree|search|git)|services\/[^/]+\/(?:logs|restart))$/;
-const STACK_WAIT_MS = 25 * 60_000;
-const STACK_POLL_MS = 10_000;
+/** Longest wait for a stack that starts before the work. */
+export const STACK_WAIT_MS = 25 * 60_000;
+/** Pause between two tries while the stack starts. */
+export const STACK_POLL_MS = 10_000;
+
+/**
+ * The stack did not start in time; the work has not run.
+ *
+ * @param traceId - Trace ID of the last answer.
+ */
+export function stackStartTimeout(traceId?: string): CliError {
+  return new CliError(
+    'The stack is still starting after 25 minutes. Check stack status before retrying.',
+    'stack_start_timeout',
+    EXIT_CODES.remote,
+    { traceId },
+  );
+}
+
+/** Status of Cloudflare for a server that did not answer it in time. */
+const PROXY_TIMEOUT_STATUS = 524;
+
+/** Causes of a broken request that the server may have received. */
+const LOST_CONNECTION = new Set([
+  'ECONNRESET',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+/**
+ * A call that was sent and got no answer: it may still run.
+ *
+ * @param server - Server name.
+ * @param extra - HTTP status and trace ID, when known.
+ */
+export function noAnswerError(
+  server: string,
+  extra: { status?: number; traceId?: string } = {},
+): CliError {
+  return new CliError(
+    `No answer from ${server}: the request timed out or the connection was lost. The call may still run there. Check its effect before you repeat it.`,
+    'no_answer',
+    EXIT_CODES.remote,
+    extra,
+  );
+}
 
 /** Platform API client. */
 export class ApiClient {
@@ -299,7 +345,13 @@ export class ApiClient {
       }
       const traceId = traceIdOf(response);
       this.lastTraceId = traceId;
-      const body = await readBody(response);
+      if (response.status === PROXY_TIMEOUT_STATUS && method !== 'GET') {
+        await response.body?.cancel().catch(() => undefined);
+        throw noAnswerError(this.apiUrl, { status: response.status, traceId });
+      }
+      const body = await readBody(response).catch((error: unknown) => {
+        throw this.requestFailure(method, error);
+      });
       if (
         response.status === 409 &&
         token &&
@@ -307,12 +359,7 @@ export class ApiClient {
         parseErrorBody(body, response.status).code === 'stack_starting'
       ) {
         if (Date.now() + STACK_POLL_MS >= deadline) {
-          throw new CliError(
-            'The stack is still starting after 25 minutes. Check stack status before retrying.',
-            'stack_start_timeout',
-            EXIT_CODES.remote,
-            { traceId },
-          );
+          throw stackStartTimeout(traceId);
         }
         await new Promise<void>((resolve) =>
           setTimeout(resolve, STACK_POLL_MS),
@@ -364,14 +411,28 @@ export class ApiClient {
         signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
       });
     } catch (error) {
-      const name = (error as Error)?.name;
-      throw new CliError(
-        name === 'TimeoutError' || name === 'AbortError'
-          ? `Request to ${this.apiUrl} timed out`
-          : `Cannot reach ${this.apiUrl}: ${redactSecrets((error as Error)?.message ?? 'network error')}`,
-        'network_error',
-        EXIT_CODES.remote,
-      );
+      throw this.requestFailure(method, error);
     }
+  }
+
+  /**
+   * Explains a request without a complete answer.
+   *
+   * @param method - HTTP method; only a GET is safe to repeat.
+   * @param error - Failure of fetch or of reading the body.
+   */
+  private requestFailure(method: string, error: unknown): CliError {
+    const { name, message, cause } = (error ?? {}) as Error;
+    const timedOut = name === 'TimeoutError' || name === 'AbortError';
+    const code = (cause as { code?: string } | undefined)?.code ?? '';
+    if (method !== 'GET' && (timedOut || LOST_CONNECTION.has(code)))
+      return noAnswerError(this.apiUrl);
+    return new CliError(
+      timedOut
+        ? `Request to ${this.apiUrl} timed out`
+        : `Cannot reach ${this.apiUrl}: ${redactSecrets(message ?? 'network error')}`,
+      'network_error',
+      EXIT_CODES.remote,
+    );
   }
 }

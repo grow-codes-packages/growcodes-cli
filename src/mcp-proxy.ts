@@ -82,6 +82,107 @@ export function authorizedFetch(
   }) as typeof fetch;
 }
 
+/** Header with the id of the session on the server. */
+const SESSION_HEADER = 'mcp-session-id';
+
+/** How long opening a new session may take. */
+const REOPEN_TIMEOUT_MS = 30_000;
+
+/**
+ * fetch wrapper that opens a new session when the server no longer knows the
+ * old one (404), as the MCP specification asks, and repeats the message once.
+ * That is safe: a message for an unknown session did not run. The harness and
+ * the SDK do not notice; they may go on using the old id.
+ *
+ * Only a message of the harness opens a session, not the event stream: an
+ * idle harness must not take the place of a working one again and again.
+ *
+ * @param baseFetch - Underlying fetch.
+ * @param onReopened - Completes the handshake (sends
+ * `notifications/initialized` through the transport, which also opens the
+ * event stream again).
+ */
+export function sessionFetch(
+  baseFetch: typeof fetch,
+  onReopened: () => Promise<void>,
+): typeof fetch {
+  let current: string | null = null;
+  /** The harness's own `initialize` request. */
+  let initialize: { input: string | URL | Request; init: RequestInit } | null =
+    null;
+  let reopening: Promise<boolean> | null = null;
+
+  /** Opens a new session; false when the server does not give one. */
+  const reopen = async (): Promise<boolean> => {
+    if (!initialize) return false;
+    const response = await baseFetch(initialize.input, {
+      ...initialize.init,
+      signal: AbortSignal.timeout(REOPEN_TIMEOUT_MS),
+    });
+    const id = response.headers.get(SESSION_HEADER);
+    // The harness already has its answer to `initialize`.
+    await response.text();
+    if (!response.ok || !id) return false;
+    current = id;
+    await onReopened();
+    return true;
+  };
+
+  return (async (input: string | URL | Request, init: RequestInit = {}) => {
+    /** Sends with the id of the current session. */
+    const send = (): Promise<Response> => {
+      const headers = new Headers(init.headers);
+      if (current && headers.has(SESSION_HEADER))
+        headers.set(SESSION_HEADER, current);
+      return baseFetch(input, { ...init, headers });
+    };
+    const method = init.method === 'POST' ? messageMethod(init.body) : null;
+    if (method === 'initialize') {
+      const response = await send();
+      if (response.ok) {
+        const { signal: _signal, ...rest } = init;
+        initialize = { input, init: rest };
+        current = response.headers.get(SESSION_HEADER);
+      }
+      return response;
+    }
+    const used = current;
+    const response = await send();
+    // The end of a handshake is part of opening a session.
+    if (
+      response.status !== 404 ||
+      !used ||
+      init.method !== 'POST' ||
+      method === 'notifications/initialized'
+    )
+      return response;
+    if (current === used || reopening) {
+      reopening ??= reopen()
+        .catch(() => false)
+        .finally(() => {
+          reopening = null;
+        });
+      if (!(await reopening)) return response;
+    }
+    await response.body?.cancel().catch(() => undefined);
+    return send();
+  }) as typeof fetch;
+}
+
+/**
+ * Method of the JSON-RPC message in a request body.
+ *
+ * @param body - Body of the SDK transport (JSON text).
+ */
+function messageMethod(body: unknown): unknown {
+  if (typeof body !== 'string') return null;
+  try {
+    return (JSON.parse(body) as { method?: unknown } | null)?.method ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * JSON-RPC error reply for a request the remote side could not take.
  *

@@ -359,6 +359,24 @@ describe('ApiClient', () => {
     await expect(slow.api.request('GET', 'projects')).rejects.toThrow(
       /timed out/,
     );
+    // A write may still run, so it must not look safe to repeat.
+    await expect(slow.api.request('POST', 'projects')).rejects.toMatchObject({
+      code: 'no_answer',
+      message: expect.stringContaining('may still run'),
+    });
+    const lost = client([
+      () => {
+        throw new TypeError('fetch failed', {
+          cause: Object.assign(new Error('x'), { code: 'UND_ERR_SOCKET' }),
+        });
+      },
+    ]);
+    await expect(lost.api.request('POST', 'projects')).rejects.toMatchObject({
+      code: 'no_answer',
+    });
+    await expect(lost.api.request('GET', 'projects')).rejects.toMatchObject({
+      code: 'network_error',
+    });
   });
 
   it('anonymous requests carry no Authorization header', async () => {
