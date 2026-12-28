@@ -21,6 +21,7 @@ import { ConfigStore } from './config-store.js';
 import { DEFAULT_API_URL, DEFAULT_MCP_URL, ENV } from './constants.js';
 import { CliError, EXIT_CODES, usageError } from './errors.js';
 import { ApiClient, normalizeApiUrl } from './http.js';
+import { runNotingWork } from './life-signal/work.js';
 import { createOutput, formatError } from './output.js';
 import { cliConfigDir } from './paths.js';
 import { createNodeRuntime, type Runtime } from './runtime.js';
@@ -146,7 +147,7 @@ async function dispatch(argv: readonly string[], rt: Runtime): Promise<number> {
       return id;
     },
   };
-  const code = await command.run(ctx);
+  const code = await runNotingWork(ctx, command);
   return typeof code === 'number' ? code : EXIT_CODES.ok;
 }
 

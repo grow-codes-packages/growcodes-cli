@@ -1,7 +1,8 @@
 /**
  * Workflow commands: project workflows and runs (list, stop), the harness
- * node lease loop (next → claim → instructions → heartbeat → submit | fail |
- * release) and listening for work started in User Panel (`workflow wait`).
+ * node lease loop (next → claim → instructions → submit | fail | release) and
+ * listening for work started in User Panel (`workflow wait`). Life signals:
+ * `workflow-heartbeat.ts`.
  */
 import { flagBool, flagNumber, flagString } from '../args.js';
 import { CliError, EXIT_CODES, usageError } from '../errors.js';
@@ -13,6 +14,7 @@ import {
 } from '../listen/connection.js';
 import { waitForLeasesOnStream } from '../listen/wait.js';
 import { answersSection } from '../listen/owner-questions.js';
+import { LeaseNotes } from '../life-signal/notes.js';
 import { longCall } from '../long-call.js';
 import { renderTable } from '../output.js';
 import {
@@ -250,37 +252,6 @@ function runTable(value: unknown): string {
     'waitingForHarness',
     'claimableLeases',
   ]);
-}
-
-/**
- * Lease action without a body other than `{}`.
- *
- * @param action - Path suffix.
- * @param summary - Help text.
- */
-function simpleLeaseAction(
-  action: 'heartbeat' | 'release',
-  summary: string,
-): CommandDef {
-  return {
-    path: ['workflow', action],
-    summary,
-    usage: `workflow ${action} <leaseId>`,
-    maxArgs: 1,
-    async run(ctx) {
-      const leaseId = requireArg(ctx, 0, 'leaseId');
-      const result = await ctx
-        .api()
-        .request('POST', await nodesPath(ctx, `${seg(leaseId)}/${action}`), {
-          body: {},
-        });
-      ctx.out.result(
-        result ?? { ok: true, leaseId },
-        () =>
-          `${action === 'release' ? 'Released' : 'Heartbeat sent for'} ${leaseId}.`,
-      );
-    },
-  };
 }
 
 /** Workflow commands. */
@@ -643,6 +614,10 @@ export const workflowCommands: CommandDef[] = [
           await nodesPath(ctx, `${seg(next.leaseId)}/claim`),
           { body: {} },
         );
+      await new LeaseNotes(ctx.configDir).saveInterval(
+        next.leaseId,
+        claim?.heartbeatIntervalSeconds,
+      );
       const instructions = await ctx
         .api()
         .request<HarnessNodeInstructions>(
@@ -667,10 +642,14 @@ export const workflowCommands: CommandDef[] = [
           await nodesPath(ctx, `${seg(leaseId)}/claim`),
           { body: {} },
         );
+      await new LeaseNotes(ctx.configDir).saveInterval(
+        leaseId,
+        claim?.heartbeatIntervalSeconds,
+      );
       ctx.out.result(
         claim,
         () =>
-          `Claimed ${leaseId}. Send \`growcodes workflow heartbeat ${leaseId}\` every ${claim?.heartbeatIntervalSeconds ?? 60} s while working.`,
+          `Claimed ${leaseId}. Keep it alive with one command in the background: growcodes workflow heartbeat ${leaseId} --loop`,
       );
     },
   },
@@ -716,7 +695,6 @@ export const workflowCommands: CommandDef[] = [
       );
     },
   },
-  simpleLeaseAction('heartbeat', 'Keep a claimed lease alive'),
   {
     path: ['workflow', 'submit'],
     summary: 'Submit the node output (validated by the server)',
@@ -790,10 +768,24 @@ export const workflowCommands: CommandDef[] = [
       );
     },
   },
-  simpleLeaseAction(
-    'release',
-    'Release a claimed lease so someone else can take it',
-  ),
+  {
+    path: ['workflow', 'release'],
+    summary: 'Release a claimed lease so someone else can take it',
+    usage: 'workflow release <leaseId>',
+    maxArgs: 1,
+    async run(ctx) {
+      const leaseId = requireArg(ctx, 0, 'leaseId');
+      const result = await ctx
+        .api()
+        .request('POST', await nodesPath(ctx, `${seg(leaseId)}/release`), {
+          body: {},
+        });
+      ctx.out.result(
+        result ?? { ok: true, leaseId },
+        () => `Released ${leaseId}.`,
+      );
+    },
+  },
   {
     path: ['workflow', 'call-tool'],
     summary:

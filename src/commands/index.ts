@@ -14,6 +14,7 @@ import { setupCommands } from './setup.js';
 import { stackCommands } from './stack.js';
 import type { CommandDef } from './types.js';
 import { updateCommands } from './update.js';
+import { lifeSignalCommands } from './workflow-heartbeat.js';
 import { ownerQuestionCommands } from './workflow-questions.js';
 import { workflowCommands } from './workflow.js';
 import { workspaceCommands } from './workspace.js';
@@ -25,6 +26,7 @@ export const COMMANDS: readonly CommandDef[] = [
   ...stackCommands,
   ...workspaceCommands,
   ...workflowCommands,
+  ...lifeSignalCommands,
   ...ownerQuestionCommands,
   ...listenCommands,
   ...setupCommands,

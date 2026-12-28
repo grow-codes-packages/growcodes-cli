@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodeAgentSpawner, type AgentSpawner } from './listen/agents.js';
+import { abortableSleep } from './listen/sse.js';
 import type { PathEnv } from './paths.js';
 
 /** Result of running a subprocess. */
@@ -62,7 +63,8 @@ export interface Runtime extends PathEnv {
   fetch: typeof fetch;
   cwd: string;
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** Sleeps; an aborted signal ends it early. */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
   /** Opens a URL in the user's browser; resolves false when that failed. */
   openUrl(url: string): Promise<boolean>;
   /** Absolute path of the node binary running the CLI. */
@@ -78,6 +80,10 @@ export interface Runtime extends PathEnv {
    * is called. While subscribed, the default "exit on Ctrl+C" is off.
    */
   onInterrupt?(handler: () => void): () => void;
+  /** Process id of the program that started the CLI (absent in most tests). */
+  parentPid?: number;
+  /** Whether a process still runs. */
+  processAlive?(pid: number): boolean;
   /**
    * Ends the process after `ms` if something still keeps it alive; a process
    * with nothing left to do ends at once (absent in tests).
@@ -216,7 +222,10 @@ export function createNodeRuntime(): Runtime {
     fetch: globalThis.fetch.bind(globalThis),
     cwd: process.cwd(),
     now: () => Date.now(),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep: (ms, signal) =>
+      signal
+        ? abortableSleep(ms, signal)
+        : new Promise((resolve) => setTimeout(resolve, ms)),
     openUrl: (url) => openUrlWith(runner, process.platform, url),
     execPath: process.execPath,
     scriptPath: path.join(packageRoot, 'bin', 'growcodes.js'),
@@ -231,6 +240,17 @@ export function createNodeRuntime(): Runtime {
         process.off('SIGINT', handler);
         process.off('SIGTERM', handler);
       };
+    },
+    // Read now: on Linux and macOS it changes when the parent ends.
+    parentPid: process.ppid,
+    processAlive(pid) {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        // EPERM: it runs, but belongs to somebody else.
+        return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+      }
     },
     exitWithin(ms) {
       setTimeout(() => process.exit(), ms).unref();

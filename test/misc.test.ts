@@ -79,6 +79,7 @@ describe('command registry', () => {
       'workflow claim',
       'workflow instructions',
       'workflow heartbeat',
+      'workflow held',
       'workflow submit',
       'workflow fail',
       'workflow release',

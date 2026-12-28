@@ -56,7 +56,10 @@ work, and submit an output that the server validates exactly like its own agents
    - `ownerQuestions` (optional): questions of this job to the project owner, and decisions the owner
      took for this step before. Follow the answers and never ask the same again
      (see "Questions to the project owner").
-6. **Heartbeat.** Call `grow_heartbeat_node` (`growcodes workflow heartbeat <leaseId>`) every `heartbeatIntervalSeconds` while you work, and
+6. **Heartbeat.** Start ONE background command per project, once, and leave it alone:
+   `growcodes workflow heartbeat <leaseId> … --loop --progress-file <file>` (see "Life signals"). Without
+   the CLI, when it does not know `--loop`, or when it says that another connection holds the job (you
+   claimed it over a separate MCP sign-in): `grow_heartbeat_node` every `heartbeatIntervalSeconds`, and
    before any command that may run longer than half the interval. A lease without heartbeats expires
    (`lease_expired`): stop working on it and do not submit; it is reopened or falls back to Grow's
    server agent, depending on the project's settings.
@@ -94,6 +97,30 @@ work, and submit an output that the server validates exactly like its own agents
      answer or withdraw the question, then submit again. The output is never a question.
 10. **Next.** Go back to step 3. When nothing is claimable but a run is running, server nodes may
     be working: check `grow_get_run` every 30 to 60 seconds for a few minutes before you report.
+
+## Life signals
+
+- **Never** start a timer, a schedule or a background task for each life signal, and write no message about
+  one: they flood your chat until you stop working. The one loop is silent and ends by itself.
+- More jobs? Start the loop again with all your lease ids; the new one takes the place of the old one.
+- When it ends, read its one line: a lost job is over; after "no sign of work" start it again if you still work.
+- The heartbeats and tool calls of a sub-task count for its parent job: while helpers work, do nothing for them.
+- **Sub-steps:** whenever a sub-step of a unit starts or ends, rewrite the progress file at once. The owner sees
+  it live. Only what really happened. Take `unitKey` and the item keys from the instructions:
+  `{"message": "Checking roles", "unitKey": "unit-03", "items": [{"key": "security", "state": "running"}]}`.
+  States: `pending`, `running`, `done`, `failed`, `skipped`, `blocked`. Several jobs or units: a list of such
+  reports, each with its `leaseId`. With MCP only: the same object as `progress` of `grow_heartbeat_node`.
+
+## Taking over a job in a new chat
+
+When an earlier chat of the same connection stopped, its jobs are still yours. Do **not** claim or release them.
+
+1. `growcodes workflow held` lists them (MCP: `grow_list_claimable_nodes` with status `claimed`; yours are those
+   whose `holder` is your connection in `grow_whoami`).
+2. Heartbeat first: start the loop for the job. It replaces the loop of the earlier chat.
+3. Read the instructions (step 5), then `grow_list_subtasks`: keep accepted results, wait for open sub-tasks that
+   a helper still works on, redo failed ones. Look at the files that are there.
+4. Go on with what is missing, and submit as usual.
 
 ## Questions to the project owner
 
@@ -140,11 +167,11 @@ the owner starts there. One step often starts many AI nodes at once (up to 80): 
    - With sub-agents (Codex `spawn_agent`, Claude Code `Task`): claim up to your sub-agent limit
      (at most 20; Codex: 20 with the Grow setup) and start one sub-agent per claimed lease, all at once. Tell each its `projectId` and `leaseId`
      and that the lease is already claimed: it does steps 5 to 9 and does not claim. Start it with
-     the lease's `requestedEffort` if your app allows it (step 5). You heartbeat
-     all leases with one `grow_heartbeat_nodes` call (`leaseIds`) every `heartbeatIntervalSeconds`,
-     and stop the sub-agent of any lease listed in `lost`. As sub-agents finish, claim more.
-   - Without sub-agents: claim only what you can finish soon; work one by one, heartbeating the
-     rest with `grow_heartbeat_nodes`.
+     the lease's `requestedEffort` if your app allows it (step 5). You keep
+     all leases alive with the one loop ("Life signals"; without the CLI one `grow_heartbeat_nodes` call with
+     all `leaseIds` every `heartbeatIntervalSeconds`), and stop the sub-agent of any lost lease. As sub-agents finish, claim more.
+   - Without sub-agents: claim only what you can finish soon; work one by one; the one loop
+     (or `grow_heartbeat_nodes`) keeps all of them alive.
    - No sub-agents and many jobs: suggest `growcodes listen` or Codex sub-agents
      ({{skill:grow-prepare-harness}}). Report in one line, then go back to 2.
    - A job that waits for the owner does not stop the others. The agent that does the job asks and
@@ -180,7 +207,7 @@ domains) holds a swarm of work. Split it while you hold it:
    Work done without sub-tasks does not count as a session.
 3. If you use sub-agents of your own, create one Grow sub-task for each with `grow_create_subtasks`
    and let that sub-agent claim it (`grow_claim_node`), so the user can see it.
-4. Keep heartbeating the parent. Collect results with `grow_list_subtasks`
+4. The one loop keeps the parent alive. Collect results with `grow_list_subtasks`
    (`growcodes workflow subtasks list <leaseId>`) until none is open; redo failed ones.
 5. Write the combined files, then submit the parent with `grow_submit_node_output`.
 

@@ -270,6 +270,7 @@
       "claim",
       "instructions",
       "heartbeat",
+      "held",
       "call-tool",
       "submit",
       "fail",

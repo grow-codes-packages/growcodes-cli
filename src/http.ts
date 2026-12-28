@@ -164,6 +164,31 @@ export function retryAfterMs(value?: string | null): number | undefined {
 }
 
 /**
+ * Text of a refusal with HTTP 429: what the server says, because it may not
+ * be a limit at all (`limit_check_unavailable`), and when to try again.
+ *
+ * @param body - Parsed body.
+ * @param message - Message of the body.
+ * @param retryAfter - Retry-After header.
+ */
+function rateLimitMessage(
+  body: unknown,
+  message: string,
+  retryAfter?: string | null,
+): string {
+  // A proxy answers with a page or nothing.
+  const said =
+    !!body &&
+    typeof body === 'object' &&
+    message !== parseErrorBody(null, 429).message;
+  const text = said ? message.replace(/[.\s]+$/, '') : 'Rate limited';
+  if (!retryAfter) return said ? message : text;
+  return /\b(try|retry) (again )?(in|after)\b/i.test(text)
+    ? message
+    : `${text}; retry after ${retryAfter} s`;
+}
+
+/**
  * Maps an HTTP failure to a CliError with the right exit code.
  *
  * @param status - HTTP status.
@@ -197,7 +222,7 @@ export function httpError(
   }
   if (status === 429) {
     return new CliError(
-      `Rate limited${retryAfter ? `; retry after ${retryAfter} s` : ''}`,
+      rateLimitMessage(body, safe, retryAfter),
       code === `http_${status}` ? 'rate_limited' : code,
       EXIT_CODES.remote,
       { status, traceId, retryAfterMs: retryAfterMs(retryAfter) },

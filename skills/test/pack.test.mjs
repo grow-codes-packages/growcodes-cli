@@ -1354,3 +1354,24 @@ describe('questions to the project owner (GRO-3384)', () => {
     );
   });
 });
+
+describe('one command for the life signals (GRO-3415)', () => {
+  it('grow-work-next-step: one loop, no timers, sub-steps, taking over', () => {
+    const { body } = source.skills.find(
+      (entry) => entry.name === 'grow-work-next-step',
+    );
+    const text = flat(body);
+    for (const wanted of [
+      '`growcodes workflow heartbeat <leaseId> … --loop --progress-file <file>`',
+      '**Never** start a timer',
+      'count for its parent job',
+      'whenever a sub-step of a unit starts or ends, rewrite the progress file',
+      '`growcodes workflow held`',
+      'Do **not** claim or release them',
+      // Older CLIs and apps without the CLI.
+      '`grow_heartbeat_node` every `heartbeatIntervalSeconds`',
+    ])
+      assert.ok(text.includes(wanted), wanted);
+    assert.ok(source.tools.cli.workflow.includes('held'));
+  });
+});
