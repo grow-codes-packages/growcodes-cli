@@ -463,6 +463,48 @@ describe('project commands', () => {
     expect(bodies).toHaveLength(2);
   });
 
+  it('features attach names a workspace file or a browser session, never image data', async () => {
+    const seen: unknown[] = [];
+    const routes = [
+      route('POST', `${BASE}/projects/${P}/features/f1/images`, (req) => {
+        seen.push(JSON.parse(req.body ?? ''));
+        return json({ attachmentId: 'a1', fileName: 'login.png', size: 12 });
+      }),
+    ];
+    const attach = (...flags: string[]) =>
+      cli(['features', 'attach', 'f1', '-p', P, ...flags], { routes });
+
+    const done = await attach(
+      '--path',
+      '.grow-workspace/tmp/login.png',
+      '--service',
+      'user-panel',
+      '--description',
+      'Login page',
+    );
+    expect(done.code).toBe(0);
+    expect(done.out).toContain('Attached login.png (12 bytes) as a1.');
+    expect((await attach('--browser-session', 'stack-browser-1')).code).toBe(0);
+    expect(seen).toEqual([
+      {
+        path: '.grow-workspace/tmp/login.png',
+        service: 'user-panel',
+        description: 'Login page',
+      },
+      { browserSessionId: 'stack-browser-1' },
+    ]);
+
+    for (const wrong of [
+      [],
+      ['--path', 'a.png', '--browser-session', 's1'],
+      ['--browser-session', 's1', '--service', 'web'],
+      ['--path', '../a.png'],
+      ['--path', 'a.png', '--service', 'web', '--sandbox-id', P],
+    ])
+      expect((await attach(...wrong)).code, wrong.join(' ')).toBe(2);
+    expect(seen).toHaveLength(2);
+  });
+
   it('features create/update follow the DTO (title, description, specs) and validate', async () => {
     const seen: Array<[string, unknown]> = [];
     const routes = [

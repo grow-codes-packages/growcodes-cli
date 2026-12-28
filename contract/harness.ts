@@ -431,6 +431,9 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_heartbeat_nodes',
   'grow_create_subtasks',
   'grow_list_subtasks',
+  'grow_attach_feature_image',
+  'grow_list_feature_images',
+  'grow_remove_feature_image',
 ] as const;
 
 /** One public Grow MCP tool name. */

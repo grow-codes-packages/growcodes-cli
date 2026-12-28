@@ -3,7 +3,7 @@ name: grow-implement-code
 description: "How to write and fix code for a Grow Codes project through the Grow workspace tools - read before writing, make exact edits, run the project's own checks and tests with grow_exec, use git safely, and report only what the evidence shows. Use when a claimed node's skillHint is grow-implement-code or the user asks to change a project's code in its sandbox or on a stack service."
 ---
 
-<!-- Grow Codes skills pack v1.8.0. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Implement code in a Grow project
 
@@ -64,7 +64,27 @@ and the same `stack-vm` subcommands with a service name first for a stack servic
 - `op: "push"` and `op: "pull"` only when the instructions or the user say so; ask before a push the
   user did not request.
 
-## 5. Save and report
+## 5. Prove a feature with a picture
+
+A feature is `done` only when you saw it work in the running app. Give the project owner the proof:
+
+1. Open the page in the app on the project's stack, as the role the feature is for, and bring it into the
+   state that shows the result. No secrets, passwords or real customer data in the picture.
+2. Attach the picture with `grow_attach_feature_image` (`projectId`, `featureId`, `description`) and one
+   source. Grow reads the picture itself: never paste image data or base64.
+   - `path`: a file in the sandbox (with `sandboxId` of your lease when it is set), or with `service` a
+     file in that stack service. Save pictures in `.grow-workspace/tmp/`.
+   - `browserSessionId`: the current page of an open stack browser session.
+   - CLI: `growcodes features attach <featureId> --path <file> [--service <name>] --description <text>`
+     (update the CLI if it does not know the command).
+3. Say in `description` what the picture proves: page, role and result.
+4. Then set the status with `grow_update_feature` (`status: "done"`). Without a picture use `working`.
+
+PNG, JPEG or WebP, at most 5 MB, at most 20 files per feature: one or two good pictures are enough.
+`grow_list_feature_images` shows what is there; `grow_remove_feature_image` removes a picture you added
+yourself.
+
+## 6. Save and report
 
 When the instructions ask you to record progress or results (for example a build status update or a
 saved artifact), call the node tool they name through `grow_call_node_tool`, with arguments matching

@@ -16,8 +16,10 @@ import {
   requireArg,
   seg,
 } from './helpers.js';
+import { optionalUuid, serviceName } from './stack.js';
 import type { SpecificationReview } from '../wire-types.js';
 import type { CommandContext, CommandDef } from './types.js';
+import { workspacePath } from './workspace.js';
 
 /** Allowed logo types by file extension. */
 export const LOGO_MIME_TYPES: Record<string, string> = {
@@ -330,6 +332,44 @@ export function renderSpecificationReview(value: unknown): string {
   return lines.join('\n');
 }
 
+/** Time limit of `features attach`: a 5 MB file comes in many pieces. */
+const ATTACH_TIMEOUT_MS = 180_000;
+
+/**
+ * Builds the body of `features attach`: one source and a description. Grow
+ * reads the picture itself, so no image data is sent.
+ *
+ * @param ctx - Command context.
+ */
+export function featureImageBody(ctx: CommandContext): Record<string, unknown> {
+  const f = ctx.args.flags;
+  const file = flagString(f, 'path');
+  const service = flagString(f, 'service');
+  const sandboxId = optionalUuid(flagString(f, 'sandbox-id'), 'sandbox-id');
+  const browserSessionId = flagString(f, 'browser-session');
+  const description = flagString(f, 'description');
+  if ((file === undefined) === (browserSessionId === undefined))
+    throw usageError('Provide either --path <file> or --browser-session <id>');
+  if (browserSessionId !== undefined && (service || sandboxId))
+    throw usageError('--service and --sandbox-id only go with --path');
+  if (service !== undefined && sandboxId !== undefined)
+    throw usageError('Use --service or --sandbox-id, not both');
+  if (
+    browserSessionId !== undefined &&
+    !/^[A-Za-z0-9_-]{1,128}$/.test(browserSessionId)
+  )
+    throw usageError('Invalid --browser-session id');
+  if (description !== undefined && description.length > 4000)
+    throw usageError('description must be at most 4000 characters');
+  return {
+    ...(file !== undefined ? { path: workspacePath(file) } : {}),
+    ...(service !== undefined ? { service: serviceName(service) } : {}),
+    ...(sandboxId ? { sandboxId } : {}),
+    ...(browserSessionId !== undefined ? { browserSessionId } : {}),
+    ...(description !== undefined ? { description } : {}),
+  };
+}
+
 /** Project commands. */
 export const projectCommands: CommandDef[] = [
   {
@@ -492,6 +532,56 @@ export const projectCommands: CommandDef[] = [
             `${await projectPath(ctx)}/features/${seg(featureId)}`,
             { body },
           ),
+      );
+    },
+  },
+  {
+    path: ['features', 'attach'],
+    summary: 'Attach a picture to a feature as proof that it works',
+    usage:
+      'features attach <featureId> (--path <file> [--service <name>] | --browser-session <id>) [--description <text>]',
+    details:
+      'The picture is a file in the project sandbox (or, with --service, in a stack service), not on this\n' +
+      'computer: Grow reads it there. PNG, JPEG or WebP, at most 5 MB, at most 20 files per feature.',
+    maxArgs: 1,
+    flags: {
+      path: {
+        type: 'string',
+        description: 'Picture file inside the workspace',
+      },
+      service: {
+        type: 'string',
+        description: 'Stack service that holds the file (default: the sandbox)',
+      },
+      'sandbox-id': {
+        type: 'string',
+        description:
+          "Read from this sandbox (a lease's workspace.sandboxId) instead of the project sandbox",
+      },
+      'browser-session': {
+        type: 'string',
+        description: 'Take the current page of this stack browser session',
+      },
+      description: {
+        type: 'string',
+        description: 'What the picture proves: page, role and result',
+      },
+    },
+    async run(ctx) {
+      const featureId = requireArg(ctx, 0, 'featureId');
+      const body = featureImageBody(ctx);
+      ctx.out.result(
+        await ctx
+          .api()
+          .request<{ attachmentId?: string; fileName?: string; size?: number }>(
+            'POST',
+            `${await projectPath(ctx)}/features/${seg(featureId)}/images`,
+            { body, timeoutMs: ATTACH_TIMEOUT_MS },
+          ),
+        (value) => {
+          const image = (value ?? {}) as Record<string, unknown>;
+          return `Attached ${String(image.fileName ?? 'the picture')} (${String(image.size ?? '?')} bytes) as ${String(image.attachmentId ?? '-')}.`;
+        },
       );
     },
   },
