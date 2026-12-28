@@ -11,6 +11,7 @@ import {
 } from '../constants.js';
 import { usageError } from '../errors.js';
 import { writeFileAtomic } from '../fs-utils.js';
+import { longCall } from '../long-call.js';
 import type {
   HarnessTiming,
   WorkspaceExecResult,
@@ -29,6 +30,12 @@ import {
 } from './helpers.js';
 import { optionalUuid, serviceName } from './stack.js';
 import type { CommandContext, CommandDef } from './types.js';
+
+/**
+ * Time limit of `exec` without `--timeout`. A longer command outlives a plain
+ * request, see `long-call.ts`.
+ */
+const DEFAULT_EXEC_SECONDS = 120;
 
 /** Allowed git operations. */
 export const GIT_OPS = ['status', 'diff', 'commit', 'push', 'pull'] as const;
@@ -582,7 +589,7 @@ function familyCommands(f: Family): CommandDef[] {
         cwd: { type: 'string', description: 'Working directory' },
         timeout: {
           type: 'number',
-          description: `Timeout in seconds (default 120, max ${f.execMaxSeconds})`,
+          description: `Timeout in seconds (default ${DEFAULT_EXEC_SECONDS}, max ${f.execMaxSeconds})`,
         },
       },
       async run(ctx) {
@@ -597,7 +604,8 @@ function familyCommands(f: Family): CommandDef[] {
           throw usageError(
             'Pass the command either after -- or as one argument',
           );
-        const timeoutSeconds = flagNumber(ctx.args.flags, 'timeout') ?? 120;
+        const timeoutSeconds =
+          flagNumber(ctx.args.flags, 'timeout') ?? DEFAULT_EXEC_SECONDS;
         if (
           !Number.isInteger(timeoutSeconds) ||
           timeoutSeconds < 1 ||
@@ -612,12 +620,20 @@ function familyCommands(f: Family): CommandDef[] {
           timeoutSeconds,
           ...(cwd ? { cwd: workspacePath(cwd) } : {}),
         };
-        const result = await ctx
-          .api()
-          .request<WorkspaceExecResult>('POST', await wsPath(ctx, 'exec'), {
-            body,
-            timeoutMs: (timeoutSeconds + 30) * 1000,
-          });
+        const path = await wsPath(ctx, 'exec');
+        const result =
+          timeoutSeconds > DEFAULT_EXEC_SECONDS
+            ? await longCall<WorkspaceExecResult>(ctx, {
+                tool: 'grow_exec',
+                args: { projectId: await ctx.projectId(), ...body },
+                path,
+                body,
+                timeoutMs: (timeoutSeconds + 45) * 1000,
+              })
+            : await ctx.api().request<WorkspaceExecResult>('POST', path, {
+                body,
+                timeoutMs: (timeoutSeconds + 30) * 1000,
+              });
         return printExec(ctx, result, f.outputLimit);
       },
     },
