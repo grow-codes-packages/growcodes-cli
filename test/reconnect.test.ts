@@ -1,5 +1,6 @@
 /**
- * Waiting through a restart of Grow (GRO-3389): `workflow wait` and `listen`
+ * Waiting through a restart of Grow (GRO-3389): `workflow wait`, `workflow
+ * answers` (GRO-3384) and `listen`
  * against a server that is away for minutes, answers 502/503, drops the
  * connection in the middle of a wait, limits or refuses. Time is faked.
  */
@@ -34,6 +35,31 @@ type Mode = 'up' | 'unreachable' | ((req: SeenRequest) => Response);
 const proxyPage = (status: number) => (): Response =>
   new Response(`<html>\n<h1>${status}</h1>\n</html>`, { status });
 
+/** The question of job L1 to the project owner, open and answered. */
+const QUESTION = {
+  questionId: 'Q1',
+  mine: true,
+  kind: 'decision',
+  status: 'open',
+  question: 'Which database?',
+  reason: 'The model',
+  options: [],
+  recommendedOptionId: null,
+  recommendationReason: null,
+  answer: null as object | null,
+  askedAt: '2026-12-28T17:40:00Z',
+};
+const ANSWERED = {
+  ...QUESTION,
+  status: 'answered',
+  answer: {
+    optionId: null,
+    optionLabel: null,
+    text: 'Postgres',
+    answeredAt: '2026-12-28T17:50:00Z',
+  },
+};
+
 /** A Grow server with an event stream, a long-poll and claims. */
 function fakeGrow() {
   const open = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -43,6 +69,10 @@ function fakeGrow() {
     /** Answers of single paths while the server is up. */
     only: {} as Record<string, (req: SeenRequest) => Response>,
     work: [] as string[],
+    /** The owner answered the question of the job. */
+    answered: false,
+    /** Seconds each wait for an answer asked for. */
+    asked: [] as number[],
     /** Time of every request that waits for work. */
     tries: [] as number[],
   };
@@ -62,6 +92,17 @@ function fakeGrow() {
     activeRuns: 1,
     waitingForHarness: 1,
   });
+  /** Holds a request until the time is over or the server stops. */
+  const hold = (seconds: number, answer: () => Response) =>
+    new Promise<Response>((resolve, reject) => {
+      const end = (result: Response | Error): void => {
+        waits.delete(end);
+        if (result instanceof Error) reject(result);
+        else resolve(result);
+      };
+      waits.add(end);
+      setTimeout(() => end(answer()), seconds * 1000);
+    });
   const handler: Route = (req) => {
     const path = req.url.pathname;
     const waiting = path === `${BASE}/harness/events` || path.endsWith('/wait');
@@ -88,20 +129,21 @@ function fakeGrow() {
         headers: { 'content-type': 'text/event-stream' },
       });
     }
+    if (path === `${NODES}/L1/questions/wait`) {
+      const seconds = JSON.parse(req.body ?? '{}').timeoutSeconds as number;
+      state.asked.push(seconds);
+      const body = () => ({
+        questions: [QUESTION, ...(state.answered ? [ANSWERED] : [])].slice(-1),
+        openCount: state.answered ? 0 : 1,
+        timedOut: !state.answered,
+      });
+      return state.answered ? json(body()) : hold(seconds, () => json(body()));
+    }
     if (path === `${NODES}/wait`) {
       if (state.work.length) return json(waitBody());
-      return new Promise<Response>((resolve, reject) => {
-        const end = (answer: Response | Error): void => {
-          waits.delete(end);
-          if (answer instanceof Error) reject(answer);
-          else resolve(answer);
-        };
-        waits.add(end);
-        setTimeout(
-          () => end(json(waitBody())),
-          Number(req.url.searchParams.get('timeoutSeconds')) * 1000,
-        );
-      });
+      return hold(Number(req.url.searchParams.get('timeoutSeconds')), () =>
+        json(waitBody()),
+      );
     }
     if (path === `${NODES}/claim-batch`) {
       const claimed = leases().map((lease) => ({
@@ -278,6 +320,8 @@ describe('workflow wait --loop', () => {
   it('says it again when the connection is lost a second time', async () => {
     const grow = fakeGrow();
     const { f, run, done } = start(grow, WAIT_LOOP);
+    // On a slow computer the first connection takes longer than the pause below.
+    await until(() => grow.state.tries.length === 1);
     for (let i = 0; i < 2; i += 1) {
       await until(() => lines(f.stderr(), BACK).length === i);
       await pass(5_000);
@@ -452,6 +496,84 @@ describe('workflow wait without --loop', () => {
     await until(() => run.code !== null);
     await done;
     expect(f.stdout()).toContain('Wait again with: growcodes workflow wait');
+  });
+});
+
+describe('workflow answers', () => {
+  const ANSWERS = ['workflow', 'answers', 'L1'];
+
+  it.each([
+    ['cannot be reached', 'unreachable'],
+    ['answers 502', proxyPage(502)],
+    ['has no route (404 of a proxy)', proxyPage(404)],
+  ] as const)(
+    '--loop goes on when the server %s for 5 minutes, and gets the answer given after it',
+    async (_name, mode) => {
+      const grow = fakeGrow();
+      const { f, run, done } = start(grow, [...ANSWERS, '--loop']);
+      await until(() => grow.state.asked.length === 1);
+      await pass(10_000);
+      grow.stop(mode);
+      await pass(5 * MINUTE);
+      expect(run.code).toBeNull();
+      expect(grow.state.tries.length).toBeLessThan(30);
+      grow.start();
+      await until(() => grow.state.asked.length === 2);
+      grow.state.answered = true;
+      await until(() => run.code !== null, 2 * MINUTE);
+      await done;
+      expect(run.code).toBe(0);
+      expect(f.stdout()).toContain('Answer: Postgres');
+      expect(lines(f.stderr(), LOST)).toHaveLength(1);
+      expect(lines(f.stderr(), BACK)).toHaveLength(1);
+    },
+  );
+
+  it('--loop ends at once when it is refused after a restart', async () => {
+    const grow = fakeGrow();
+    const { f, run, done } = start(grow, [...ANSWERS, '--loop']);
+    await until(() => grow.state.asked.length === 1);
+    grow.stop(() =>
+      json({ code: 'lease_not_holder', message: 'Another app has it' }, 409),
+    );
+    await until(() => run.code !== null);
+    await done;
+    expect(run.code).not.toBe(0);
+    expect(f.stderr()).toContain('Another app has it');
+  });
+
+  it('without --loop says "wait again" and never that nothing is open', async () => {
+    const grow = fakeGrow();
+    const { f, run, done } = start(grow, [...ANSWERS, '--json']);
+    await until(() => grow.state.asked.length === 1);
+    await pass(10_000);
+    grow.stop('unreachable');
+    await pass(50_000);
+    await done;
+    expect(run.code).toBe(0);
+    expect(JSON.parse(f.stdout())).toEqual({
+      timedOut: true,
+      connected: false,
+    });
+
+    grow.stop(proxyPage(503));
+    const plain = start(grow, [...ANSWERS, '--timeout', '0']);
+    await until(() => plain.run.code !== null);
+    expect(plain.f.stdout()).toContain('Your questions stay open');
+    expect(plain.f.stdout()).toContain('growcodes workflow answers L1');
+  });
+
+  it('without --loop a new try only gets the time that is left', async () => {
+    const grow = fakeGrow();
+    const { run, done } = start(grow, ANSWERS);
+    await until(() => grow.state.asked.length === 1);
+    await pass(30_000);
+    grow.stop('unreachable');
+    grow.start();
+    await until(() => run.code !== null);
+    await done;
+    expect(grow.state.asked).toHaveLength(2);
+    expect(grow.state.asked[1]).toBeLessThanOrEqual(20);
   });
 });
 

@@ -24,6 +24,7 @@ import {
 } from '../src/mcp-wait.js';
 
 const LISTEN = 'grow_wait_for_work';
+const ANSWERS = 'grow_get_owner_answers';
 let server: http.Server;
 let port = 0;
 /** Status every request gets, as from a proxy without a server. */
@@ -36,7 +37,7 @@ const sessions = new Map<string, StreamableHTTPServerTransport>();
 /** Opens a session with a tool that waits and one that writes. */
 async function create(): Promise<StreamableHTTPServerTransport> {
   const mcp = new McpServer({ name: 'grow-test', version: '1.0.0' });
-  for (const name of [LISTEN, 'grow_exec'])
+  for (const name of [LISTEN, ANSWERS, 'grow_exec'])
     mcp.registerTool(name, { description: 'waits' }, async () => {
       if (!work) {
         held += 1;
@@ -146,6 +147,26 @@ describe('a lost wait', () => {
     await end();
   });
 
+  it('for an answer of the owner says that it is no answer, and gets it after the restart', async () => {
+    const { call, end } = await connect();
+    const waiting = call(ANSWERS);
+    await vi.waitFor(() => expect(held).toBe(1));
+    await down();
+    const cut = await waiting;
+    // Without a count, so nobody takes it for "nothing is open".
+    expect(JSON.parse(cut.split('\n')[0]).data).toEqual({
+      timedOut: true,
+      connected: false,
+    });
+    expect(cut).toContain('This is not an answer');
+    expect(cut).toContain('Call grow_get_owner_answers again');
+    expect(await call(ANSWERS)).toBe(cut);
+    work = true;
+    await up();
+    expect(await call(ANSWERS)).toBe('work');
+    await end();
+  });
+
   it('pauses while the server is away, so an agent does not call without end', async () => {
     const { call, end } = await connect(300);
     await down();
@@ -179,7 +200,8 @@ describe('a lost wait', () => {
 it('answers only a wait, and only for a connection that is lost', () => {
   const wait = { id: 1, method: 'tools/call', params: { name: LISTEN } };
   expect(lostWaitReply(wait)).toMatchObject({ jsonrpc: '2.0', id: 1 });
-  expect(lostWaitReply({ ...wait, params: { name: 'grow_exec' } })).toBeNull();
+  for (const name of ['grow_exec', 'grow_ask_owner'])
+    expect(lostWaitReply({ ...wait, params: { name } })).toBeNull();
   expect(lostWaitReply({ id: 1, method: 'tools/list' })).toBeNull();
   for (const code of [404, 429, 502, 503])
     expect(isLostConnection(Object.assign(new Error(), { code }))).toBe(true);

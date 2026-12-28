@@ -894,6 +894,66 @@ describe('questions to the project owner', () => {
     expect(await t.running).toMatchObject({ accepted: 1, failed: 0 });
   });
 
+  it('keeps a job whose agent ended while Grow restarts, and never goes on without the answer', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    const { options } = t.listener as unknown as {
+      options: { api: ListenApi };
+    };
+    const real = options.api;
+    /** Paths that a proxy without a server behind it answers. */
+    let away = ['/heartbeat-batch', '/questions/wait'];
+    const tries: string[] = [];
+    options.api = {
+      request: async <T>(method: string, p: string, more?: object) => {
+        const end = away.find((path) => p.endsWith(path));
+        if (!end) return real.request<T>(method, p, more);
+        tries.push(end);
+        throw new CliError('<html>', 'http_404', 1, { status: 404 });
+      },
+    };
+    /** Waits for more tries of a path. */
+    const more = async (end: string, count: number): Promise<void> => {
+      tries.length = 0;
+      await until(() => tries.filter((path) => path === end).length > count);
+    };
+    t.state.questions.A = [ownerQuestion('db')];
+    finish(t.spawner.procs[0], 'I asked the owner and wait.');
+    await more('/heartbeat-batch', 10);
+    expect(t.names()).not.toContain('lost');
+    away = [];
+    await until(() => t.listener.state().waitingForOwner === 1);
+    // Answered, but the answer itself cannot be read yet.
+    away = ['/questions/wait'];
+    t.state.questions.A = [ownerQuestion('db', 'Postgres')];
+    await more('/questions/wait', 2);
+    expect(t.spawner.procs).toHaveLength(1);
+    away = [];
+    await until(() => t.spawner.procs.length === 2);
+    expect(t.spawner.procs[1].plan.stdin).toContain('Answer: Postgres');
+    finish(t.spawner.procs[1], 'Done with Postgres.');
+    expect(await t.running).toMatchObject({ accepted: 1, lost: 0 });
+  });
+
+  it('stops while it cannot check the job of an ended agent', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    const { options } = t.listener as unknown as {
+      options: { api: ListenApi };
+    };
+    let tries = 0;
+    options.api = {
+      request: async () => {
+        tries += 1;
+        throw new CliError('away', 'network_error', 1);
+      },
+    };
+    finish(t.spawner.procs[0], 'Done.');
+    await until(() => tries > 5);
+    t.listener.stop();
+    expect(await t.running).toMatchObject({ failed: 0, lost: 1 });
+  });
+
   it('goes on when the answer came just as the agent ended, but not when the agent read it', async () => {
     const answered = ownerQuestion('db', 'Postgres');
     const t = start([lease('A')]);

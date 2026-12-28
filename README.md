@@ -316,7 +316,7 @@ growcodes workflow withdraw <leaseId> <questionId> --reason "Not needed any more
 
 Give no choice or 2 to 6; the owner can always answer in their own words. `--file question.json` takes the
 same as JSON, with descriptions of the choices. `workflow answers` waits up to 50 s (`--timeout 0-55`; 0 does
-not wait). A job with an open question cannot be submitted (`owner_answer_pending`). Never ask for passwords,
+not wait); with `--loop` it also goes on by itself when Grow restarts. A job with an open question cannot be submitted (`owner_answer_pending`). Never ask for passwords,
 keys or tokens. These commands need a Grow release that has the questions.
 
 ### Runs, listening for work and the specification review

@@ -10,15 +10,34 @@ import { isOutage } from './listen/connection.js';
 import { SseParser } from './listen/sse.js';
 import type { JsonRpcMessage } from './mcp-proxy.js';
 
-/** Tool an agent calls in a loop to listen for work. It changes nothing. */
-const WAIT_TOOL = 'grow_wait_for_work';
-
 /** Pause before a lost wait is answered, so an agent does not call too often. */
 export const LOST_WAIT_PAUSE_MS = 15_000;
 
-/** What a listening agent reads when its wait was cut off. */
-const WAIT_AGAIN =
-  'The connection to Grow was lost, most likely because Grow restarts for a new version. This is not a failure and no work is lost. Call grow_wait_for_work again now and keep listening; repeat it while Grow is away. Do not end listening and do not ask the user.';
+/** Why a wait was cut off. */
+const LOST =
+  'The connection to Grow was lost, most likely because Grow restarts for a new version.';
+
+/**
+ * Tools an agent calls in a loop to wait: what it reads when a wait was cut
+ * off. Calling them again does no harm.
+ */
+const WAIT_TOOLS = new Map<unknown, { data: object; again: string }>([
+  [
+    'grow_wait_for_work',
+    {
+      data: { leases: [] },
+      again: `${LOST} This is not a failure and no work is lost. Call grow_wait_for_work again now and keep listening; repeat it while Grow is away. Do not end listening and do not ask the user.`,
+    },
+  ],
+  [
+    'grow_get_owner_answers',
+    {
+      // No question list and no count: nobody knows them now.
+      data: {},
+      again: `${LOST} This is not an answer and not a failure: your questions stay open for the project owner. Call grow_get_owner_answers again now; repeat it while Grow is away. Until the answer is there do not guess, do not submit the job, do not end your turn and do not ask in your own chat.`,
+    },
+  ],
+]);
 
 /**
  * Name of the tool a JSON-RPC message calls.
@@ -38,15 +57,16 @@ function toolOf(message: JsonRpcMessage): unknown {
  * @returns The answer, or null when the message is not such a wait.
  */
 export function lostWaitReply(message: JsonRpcMessage): JsonRpcMessage | null {
-  if (toolOf(message) !== WAIT_TOOL || message.id === undefined) return null;
-  const data = { leases: [], timedOut: true, connected: false };
+  const tool = WAIT_TOOLS.get(toolOf(message));
+  if (!tool || message.id === undefined) return null;
+  const data = { ...tool.data, timedOut: true, connected: false };
   return {
     jsonrpc: '2.0',
     id: message.id,
     result: {
       content: [
         { type: 'text', text: JSON.stringify({ data }) },
-        { type: 'text', text: WAIT_AGAIN },
+        { type: 'text', text: tool.again },
       ],
     },
   };

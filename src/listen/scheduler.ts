@@ -926,20 +926,8 @@ export class Listener {
     if (job.closed === 'lost') return 'lost';
     // Ask the Platform: a batch heartbeat of this one lease says whether it is
     // still ours (agent stopped without submitting) or closed (submitted).
-    let state: HarnessHeartbeatBatchResult | null = null;
-    for (let attempt = 0; attempt < 2 && !state; attempt++) {
-      if (attempt > 0)
-        await this.options.sleep(2000, new AbortController().signal);
-      try {
-        state = await this.options.api.request<HarnessHeartbeatBatchResult>(
-          'POST',
-          nodesPath(job.projectId, 'heartbeat-batch'),
-          { body: { leaseIds: [job.lease.leaseId] } },
-        );
-      } catch {
-        state = null;
-      }
-    }
+    const state = await this.checkLease(job);
+    if (job.closed) return job.closed;
     if (!state) {
       // Unknown: never fail a lease the agent may have submitted. The lease
       // expires on its own if it is still open.
@@ -968,6 +956,36 @@ export class Listener {
       job,
       `Local ${this.options.agent} agent ${why} without submitting the output.${tail ? ` stderr: ${tail}` : ''}`,
     );
+  }
+
+  /**
+   * Asks whether the lease of an ended agent is still open. While Grow
+   * restarts it asks until Grow is back, or the job and the owner's answer
+   * would be dropped; other failures and a stopping listener get two tries.
+   *
+   * @param job - Job whose agent ended.
+   * @returns Null when the Platform did not say.
+   */
+  private async checkLease(
+    job: Job,
+  ): Promise<HarnessHeartbeatBatchResult | null> {
+    for (let attempt = 0; !job.closed; attempt++) {
+      if (attempt > 0)
+        await this.options.sleep(
+          Math.max(2000, reconnectDelay(attempt - 1)),
+          this.stopping ? new AbortController().signal : this.lifetime.signal,
+        );
+      try {
+        return await this.options.api.request<HarnessHeartbeatBatchResult>(
+          'POST',
+          nodesPath(job.projectId, 'heartbeat-batch'),
+          { body: { leaseIds: [job.lease.leaseId] } },
+        );
+      } catch (error) {
+        if (attempt > 0 && (this.stopping || !isOutage(error))) return null;
+      }
+    }
+    return null;
   }
 
   /**
@@ -1056,7 +1074,12 @@ export class Listener {
         openCount: result?.openCount ?? 0,
       };
     } catch (error) {
-      if (error instanceof CliError && [404, 405].includes(error.status ?? 0))
+      // A 404 of a proxy whose server restarts says nothing about questions.
+      if (
+        error instanceof CliError &&
+        [404, 405].includes(error.status ?? 0) &&
+        !isOutage(error)
+      )
         return { supported: false, questions: [], openCount: 0 };
       this.options.reporter.event('error', {
         leaseId: job.lease.leaseId,
