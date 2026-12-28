@@ -5,6 +5,12 @@
  */
 import { flagBool, flagNumber, flagString } from '../args.js';
 import { CliError, EXIT_CODES, usageError } from '../errors.js';
+import {
+  ConnectionMonitor,
+  describeConnection,
+  isOutage,
+  reconnectDelay,
+} from '../listen/connection.js';
 import { waitForLeasesOnStream } from '../listen/wait.js';
 import { longCall } from '../long-call.js';
 import { renderTable } from '../output.js';
@@ -166,7 +172,10 @@ function renderWait(value: unknown): string {
   const result = (value ?? {}) as Partial<HarnessWaitForWorkResult> & {
     waits?: number;
     transport?: string;
+    connected?: boolean;
   };
+  if (result.connected === false)
+    return 'Grow cannot be reached right now, for example because it restarts for a new version. Wait again with: growcodes workflow wait';
   const leases = asLeaseList(result.leases ?? []);
   const runs =
     result.transport === 'stream'
@@ -423,7 +432,8 @@ export const workflowCommands: CommandDef[] = [
       'Listens on the live event stream (or long-polls the Platform when the stream is not available) and\n' +
       'returns every claimable lease as one batch as soon as work appears, or after --timeout seconds\n' +
       `(${HARNESS_WAIT_TIMEOUT_SECONDS.min}-${HARNESS_WAIT_TIMEOUT_SECONDS.max}, default ${HARNESS_WAIT_TIMEOUT_SECONDS.default}). With --loop it keeps waiting until work arrives\n` +
-      '(or --max-waits empty waits; stop it with Ctrl+C). It never claims: claim with `growcodes workflow claim`,\n' +
+      '(or --max-waits empty waits; stop it with Ctrl+C), also while Grow restarts or the network is away: it\n' +
+      'connects again by itself and returns work that was opened in between. It never claims: claim with `growcodes workflow claim`,\n' +
       'or let `growcodes listen` claim and run every job with local agents.',
     flags: {
       timeout: {
@@ -456,25 +466,31 @@ export const workflowCommands: CommandDef[] = [
         throw usageError('--max-waits must be a whole number of 1 or more');
       const projectId = await ctx.projectId();
       const path = await nodesPath(ctx, 'wait');
+      const monitor = new ConnectionMonitor((name, data) =>
+        ctx.out.info(describeConnection(name, data)),
+      );
+      const limitMs = !loop
+        ? timeoutSeconds * 1000
+        : maxWaits === undefined
+          ? null
+          : maxWaits * timeoutSeconds * 1000;
       await sendHeartbeat(ctx, projectId);
+      const since = ctx.rt.now();
       if (!flagBool(ctx.args.flags, 'poll')) {
-        const started = ctx.rt.now();
         const leases = await waitForLeasesOnStream({
           apiUrl: ctx.apiUrl,
           fetch: ctx.rt.fetch,
           tokens: ctx.session,
           projectId,
-          timeoutMs: loop
-            ? maxWaits === undefined
-              ? null
-              : maxWaits * timeoutSeconds * 1000
-            : timeoutSeconds * 1000,
+          timeoutMs: limitMs,
+          monitor,
+          probe: () => sendHeartbeat(ctx, projectId, undefined, 10_000),
         });
         if (leases) {
           const waits = loop
             ? Math.max(
                 1,
-                Math.ceil((ctx.rt.now() - started) / (timeoutSeconds * 1000)),
+                Math.ceil((ctx.rt.now() - since) / (timeoutSeconds * 1000)),
               )
             : 1;
           ctx.out.result(
@@ -483,6 +499,7 @@ export const workflowCommands: CommandDef[] = [
               timedOut: leases.length === 0,
               waits,
               transport: 'stream',
+              ...(monitor.lost ? { connected: false } : {}),
             },
             renderWait,
           );
@@ -490,15 +507,41 @@ export const workflowCommands: CommandDef[] = [
         }
       }
       let waits = 0;
+      let failures = 0;
       for (;;) {
         const started = ctx.rt.now();
-        const result = await ctx
-          .api()
-          .request<HarnessWaitForWorkResult>('GET', path, {
-            query: { timeoutSeconds },
-            // The server holds the request for up to timeoutSeconds.
-            timeoutMs: (timeoutSeconds + 30) * 1000,
-          });
+        let result: HarnessWaitForWorkResult;
+        try {
+          result = await ctx
+            .api()
+            .request<HarnessWaitForWorkResult>('GET', path, {
+              query: { timeoutSeconds },
+              // The server holds the request for up to timeoutSeconds.
+              timeoutMs: (timeoutSeconds + 30) * 1000,
+            });
+        } catch (error) {
+          if (!isOutage(error)) throw error;
+          monitor.failed(error);
+          const pause = reconnectDelay(failures, Math.random, error);
+          failures += 1;
+          if (limitMs !== null && ctx.rt.now() + pause >= since + limitMs) {
+            ctx.out.result(
+              {
+                leases: [],
+                timedOut: true,
+                waits: Math.max(1, waits),
+                transport: 'poll',
+                connected: false,
+              },
+              renderWait,
+            );
+            return;
+          }
+          await ctx.rt.sleep(pause);
+          continue;
+        }
+        monitor.answered();
+        failures = 0;
         waits += 1;
         const leases = asLeaseList(result?.leases ?? []);
         const done =

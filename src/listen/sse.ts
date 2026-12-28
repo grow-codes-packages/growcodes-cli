@@ -2,8 +2,9 @@
  * Server-sent events client for the harness event stream
  * (`GET /api/v1/platform/harness/events`): a small spec-compliant parser, one
  * connection attempt with bearer auth and an idle watchdog, and a reconnect
- * loop with jittered backoff that reports when the stream is not available so
- * callers can fall back to the long-poll.
+ * loop with jittered backoff that lasts as long as Grow cannot be reached and
+ * reports when only the stream is not available, so callers can fall back to
+ * the long-poll.
  */
 import { CliError, EXIT_CODES, errorFacts } from '../errors.js';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../http.js';
 import { PLATFORM_API_BASE_PATH } from '../constants.js';
 import { redactSecrets } from '../redact.js';
+import { ConnectionMonitor, isOutage, reconnectDelay } from './connection.js';
 import {
   HARNESS_EVENT_STREAM,
   type HarnessEventSnapshot,
@@ -127,6 +129,14 @@ export interface HarnessEventStreamOptions {
   tokens: TokenProvider;
   /** Projects to subscribe to; null = every project the credential may use. */
   projectIds: string[] | null;
+  /** Is told when Grow cannot be reached and when it is back. */
+  monitor?: ConnectionMonitor;
+  /**
+   * Whether Grow answers a plain request. When it does and the stream still
+   * fails, the stream is what does not work, not Grow. Without a probe every
+   * failure counts against the stream.
+   */
+  probe?: () => Promise<boolean>;
   /** Diagnostics (never contains tokens). */
   log?: (line: string, traceId?: string) => void;
   /** No bytes for this long ends the connection (default 2 pings + 10 s). */
@@ -153,6 +163,31 @@ export function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
       resolve();
     }
     signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+/**
+ * Waits for a promise, but not after an abort.
+ *
+ * @param work - Promise.
+ * @param signal - Abort signal.
+ * @param fallback - Result after an abort or a failure.
+ */
+function untilAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+  fallback: T,
+): Promise<T> {
+  return new Promise((resolve) => {
+    const stop = (): void => resolve(fallback);
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    void work
+      .catch(() => fallback)
+      .then((value) => {
+        signal.removeEventListener('abort', stop);
+        resolve(value);
+      });
   });
 }
 
@@ -241,17 +276,21 @@ export class HarnessEventStream {
           continue;
         }
       }
-      if ([404, 405, 501].includes(response.status)) {
-        await response.body?.cancel().catch(() => undefined);
-        return null;
-      }
       if (response.status >= 300) {
-        throw httpError(
+        const error = httpError(
           response.status,
-          await readBody(response),
+          await readBody(response).catch(() => null),
           response.headers.get('retry-after'),
           traceIdOf(response),
         );
+        // A 404 that does not come from the Platform may be a proxy whose
+        // server restarts: run() decides.
+        if (
+          [405, 501].includes(response.status) ||
+          (response.status === 404 && !isOutage(error))
+        )
+          return null;
+        throw error;
       }
       if (!response.body) return null;
       return response;
@@ -354,34 +393,48 @@ export class HarnessEventStream {
   }
 
   /**
-   * Keeps the stream open until aborted: reconnects with jittered backoff
-   * (1 s doubling to 30 s), immediately after `bye` (refreshing the token
-   * first), and returns `'unsupported'` when the Platform does not serve the
-   * stream or after `maxFailures` connections in a row failed before `ready`.
+   * Keeps the stream open until aborted: reconnects with growing, jittered
+   * pauses (1 s doubling to 30 s) for as long as Grow cannot be reached, and
+   * immediately after `bye` (refreshing the token first). Every new connection
+   * starts with a snapshot, so work opened in between is not missed.
    *
    * @param handlers - Event callbacks.
    * @param signal - Abort signal.
-   * @param maxFailures - Failures in a row before giving up (default 3).
+   * @param maxFailures - Failures in a row before giving up on the stream
+   *   while Grow itself answers (default 3).
+   * @returns `'unsupported'` when only the stream is not available.
+   * @throws {CliError} Refused: signed out, blocked or no rights.
    */
   async run(
     handlers: HarnessStreamHandlers,
     signal: AbortSignal,
     maxFailures = 3,
   ): Promise<'aborted' | 'unsupported'> {
+    const { monitor, probe, tokens } = this.options;
+    /** Connections in a row without `ready`. */
+    let attempts = 0;
+    /** Those of them that failed although Grow answers. */
     let failures = 0;
+    let served = false;
     while (!signal.aborted) {
       let ready = false;
       let end: StreamEnd;
+      let failure: unknown;
+      const onReady = (): void => {
+        ready = served = true;
+        attempts = failures = 0;
+        monitor?.answered();
+      };
       try {
         end = await this.connectOnce(
           {
             ...handlers,
             onReady: (value) => {
-              ready = true;
+              onReady();
               handlers.onReady?.(value);
             },
             onSnapshot: (value) => {
-              ready = true;
+              onReady();
               handlers.onSnapshot?.(value);
             },
           },
@@ -397,25 +450,42 @@ export class HarnessEventStream {
             cli.status === 403)
         )
           throw error;
-        const facts = errorFacts(error);
-        this.options.log?.(`event stream: ${facts.message}`, facts.traceId);
+        // Any other refusal: the long-poll gives the answer to show. A stream
+        // that was never there is an older server, not one that restarts.
+        if (cli && (!isOutage(cli) || (cli.status === 404 && !served)))
+          return 'unsupported';
+        failure = error;
         end = 'eof';
       }
       if (end === 'aborted') return 'aborted';
       if (end === 'unsupported') return 'unsupported';
-      if (ready) failures = 0;
-      else failures += 1;
-      if (failures >= maxFailures) return 'unsupported';
       if (end === 'bye' && ready) {
         // Rotation: make sure the next connection has a fresh token.
-        await this.options.tokens.getToken().catch(() => undefined);
+        await tokens.getToken().catch(() => undefined);
         continue;
       }
-      const base = Math.min(
-        30_000,
-        Math.max(1000, failures ? 1000 * 2 ** (failures - 1) : this.retryMs),
-      );
-      await this.sleep(Math.round(base * (0.5 + this.random() * 0.5)), signal);
+      if (ready) {
+        const pause = Math.max(1000, this.retryMs);
+        await this.sleep(
+          Math.round(pause * (0.5 + this.random() * 0.5)),
+          signal,
+        );
+        continue;
+      }
+      // Not a failure of the connection (for example an unreadable file).
+      const local = failure !== undefined && !(failure instanceof CliError);
+      failure ??= new Error('the connection ended at once');
+      const reachable =
+        local || !probe || (await untilAborted(probe(), signal, false));
+      if (signal.aborted) return 'aborted';
+      if (reachable) {
+        failures += 1;
+        const facts = errorFacts(failure);
+        this.options.log?.(`event stream: ${facts.message}`, facts.traceId);
+      } else monitor?.failed(failure);
+      if (failures >= maxFailures) return 'unsupported';
+      await this.sleep(reconnectDelay(attempts, this.random, failure), signal);
+      attempts += 1;
     }
     return 'aborted';
   }

@@ -20,6 +20,8 @@ export class CliError extends Error {
   readonly details?: unknown;
   /** Names the failed request for support, when the server sent it. */
   readonly traceId?: string;
+  /** How long the server asked to wait before the next try. */
+  readonly retryAfterMs?: number;
 
   /**
    * Creates a CLI error.
@@ -27,13 +29,18 @@ export class CliError extends Error {
    * @param message - Human-readable, secret-free message.
    * @param code - Stable machine-readable code.
    * @param exitCode - Process exit code.
-   * @param extra - Optional HTTP status, details and trace ID.
+   * @param extra - Optional HTTP status, details, trace ID and wait time.
    */
   constructor(
     message: string,
     code = 'invalid_argument',
     exitCode: number = EXIT_CODES.usage,
-    extra: { status?: number; details?: unknown; traceId?: string } = {},
+    extra: {
+      status?: number;
+      details?: unknown;
+      traceId?: string;
+      retryAfterMs?: number;
+    } = {},
   ) {
     super(message);
     this.name = 'CliError';
@@ -42,6 +49,7 @@ export class CliError extends Error {
     this.status = extra.status;
     this.details = extra.details;
     this.traceId = extra.traceId;
+    this.retryAfterMs = extra.retryAfterMs;
   }
 }
 

@@ -10,6 +10,7 @@ import {
 } from './constants.js';
 import { CliError, EXIT_CODES } from './errors.js';
 import { clientHeaders, httpError, readBody, traceIdOf } from './http.js';
+import { isOutage } from './listen/connection.js';
 import { redactSecrets } from './redact.js';
 
 /** Device authorization response (RFC 8628 §3.2), camel-cased. */
@@ -67,6 +68,7 @@ async function postForm(
   traceId?: string;
 }> {
   let response: Response;
+  let body: unknown;
   try {
     response = await deps.fetch(oauthUrl(deps.apiUrl, path), {
       method: 'POST',
@@ -79,6 +81,7 @@ async function postForm(
       redirect: 'manual',
       signal: AbortSignal.timeout(30_000),
     });
+    body = await readBody(response);
   } catch (error) {
     throw new CliError(
       `Cannot reach ${deps.apiUrl}: ${redactSecrets((error as Error)?.message ?? 'network error')}`,
@@ -88,7 +91,7 @@ async function postForm(
   }
   return {
     status: response.status,
-    body: await readBody(response),
+    body,
     retryAfter: response.headers.get('retry-after'),
     traceId: traceIdOf(response),
   };
@@ -188,7 +191,8 @@ export async function startDeviceAuthorization(
 
 /**
  * Polls the token endpoint until the user approves, denies, or the code
- * expires. Honours `slow_down` (+5 s) as RFC 8628 §3.5 requires.
+ * expires. Honours `slow_down` (+5 s) as RFC 8628 §3.5 requires, and goes on
+ * while the server cannot be reached.
  *
  * @param deps - Dependencies.
  * @param device - Device authorization from {@link startDeviceAuthorization}.
@@ -201,15 +205,18 @@ export async function pollDeviceToken(
   let intervalMs = device.interval * 1000;
   while (deps.now() < deadline) {
     await deps.sleep(intervalMs);
-    const { status, body, retryAfter, traceId } = await postForm(
-      deps,
-      'token',
-      {
+    let answer: Awaited<ReturnType<typeof postForm>>;
+    try {
+      answer = await postForm(deps, 'token', {
         grant_type: DEVICE_CODE_GRANT_TYPE,
         device_code: device.deviceCode,
         client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
-      },
-    );
+      });
+    } catch (error) {
+      if (isOutage(error)) continue;
+      throw error;
+    }
+    const { status, body, retryAfter, traceId } = answer;
     if (status < 300) return parseTokenSet(body, traceId);
     const record =
       body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
@@ -235,7 +242,9 @@ export async function pollDeviceToken(
         { traceId },
       );
     }
-    throw httpError(status, body, retryAfter, traceId);
+    const error = httpError(status, body, retryAfter, traceId);
+    if (!isOutage(error)) throw error;
+    intervalMs = Math.max(intervalMs, error.retryAfterMs ?? 0);
   }
   throw new CliError(
     'The login code expired. Run `growcodes login` again.',
@@ -260,7 +269,14 @@ export async function refreshTokens(
     client_id: deps.clientId ?? CLI_OAUTH_CLIENT_ID,
   });
   if (status >= 300) {
-    const error = httpError(status === 400 ? 401 : status, body, retryAfter);
+    const error = httpError(
+      status === 400 ? 401 : status,
+      body,
+      retryAfter,
+      traceId,
+    );
+    // The server restarts or is busy: it did not refuse the sign-in.
+    if (isOutage(error)) throw error;
     throw new CliError(
       'Your login expired. Run `growcodes login`.',
       error.code,
