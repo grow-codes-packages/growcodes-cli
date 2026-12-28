@@ -20,6 +20,8 @@ export interface RequestOptions {
   body?: unknown;
   /** Request timeout (default 60 s). */
   timeoutMs?: number;
+  /** Ends the request early. */
+  signal?: AbortSignal;
   /** Skip the Authorization header. */
   anonymous?: boolean;
 }
@@ -147,6 +149,21 @@ export function traceIdOf(response: Response): string | undefined {
 }
 
 /**
+ * Wait time of a Retry-After header (seconds or a date).
+ *
+ * @param value - Header.
+ * @returns Milliseconds, or undefined without a usable value.
+ */
+export function retryAfterMs(value?: string | null): number | undefined {
+  if (!value?.trim()) return undefined;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds)
+    ? seconds * 1000
+    : Date.parse(value) - Date.now();
+  return ms > 0 ? ms : undefined;
+}
+
+/**
  * Maps an HTTP failure to a CliError with the right exit code.
  *
  * @param status - HTTP status.
@@ -183,7 +200,7 @@ export function httpError(
       `Rate limited${retryAfter ? `; retry after ${retryAfter} s` : ''}`,
       code === `http_${status}` ? 'rate_limited' : code,
       EXIT_CODES.remote,
-      { status, traceId },
+      { status, traceId, retryAfterMs: retryAfterMs(retryAfter) },
     );
   }
   const details =
@@ -194,6 +211,7 @@ export function httpError(
     status,
     details,
     traceId,
+    retryAfterMs: retryAfterMs(retryAfter),
   });
 }
 
@@ -408,7 +426,10 @@ export class ApiClient {
         headers,
         body,
         redirect: 'manual',
-        signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(options.timeoutMs ?? 60_000),
+          ...(options.signal ? [options.signal] : []),
+        ]),
       });
     } catch (error) {
       throw this.requestFailure(method, error);

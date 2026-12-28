@@ -7,6 +7,7 @@ import type {
   HarnessNodeLease,
   HarnessStreamLeaseEvent,
 } from '../wire-types.js';
+import type { ConnectionMonitor } from './connection.js';
 import { HarnessEventStream, abortableSleep } from './sse.js';
 
 /** Time to collect more leases after the first one (one burst = one batch). */
@@ -49,6 +50,9 @@ export async function waitForLeasesOnStream(options: {
   /** Give up after this long (null = never). */
   timeoutMs: number | null;
   settleMs?: number;
+  /** See {@link HarnessEventStream}: a lost connection does not end the wait. */
+  monitor?: ConnectionMonitor;
+  probe?: () => Promise<boolean>;
 }): Promise<HarnessNodeLease[] | null> {
   const found = new Map<string, HarnessNodeLease>();
   const controller = new AbortController();
@@ -70,6 +74,8 @@ export async function waitForLeasesOnStream(options: {
     fetch: options.fetch,
     tokens: options.tokens,
     projectIds: [options.projectId],
+    monitor: options.monitor,
+    probe: options.probe,
   });
   try {
     const end = await stream.run(

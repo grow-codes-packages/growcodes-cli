@@ -150,6 +150,20 @@ describe('device token polling', () => {
     });
   });
 
+  it('goes on while the server is away (GRO-3389)', async () => {
+    const answers = [
+      () => {
+        throw new TypeError('fetch failed');
+      },
+      () => new Response('<html>', { status: 502 }),
+      () => json({ access_token: 'grow_hat_A' }),
+    ];
+    const { d } = deps([
+      route('POST', `${BASE}/oauth/token`, () => answers.shift()!()),
+    ]);
+    expect((await pollDeviceToken(d, DEVICE)).accessToken).toBe('grow_hat_A');
+  });
+
   it('fails on expired_token', async () => {
     const { d } = deps([
       route('POST', `${BASE}/oauth/token`, () =>

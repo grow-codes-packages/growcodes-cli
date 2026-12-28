@@ -230,7 +230,11 @@ growcodes listen --dry-run                              # show what would run, c
 How it works:
 
 - It keeps one live connection to Grow (server-sent events on `/api/v1/platform/harness/events`)
-  and falls back to long-polling when the connection is not available.
+  and falls back to long-polling when only this connection is not available.
+- While Grow restarts for a new version or your network is away, it keeps trying (pauses grow from 1
+  to 30 seconds, no limit), says so once, and says once when the connection is back. Then it takes the
+  work that was opened in between. Running agents keep running. It ends by itself only when Grow
+  refuses it: signed out, no rights, wrong project or a version that is too old.
 - When jobs are waiting and slots are free, it claims them in one batch and starts one agent per job
   in `<workdir>/<leaseId>/` (`PROMPT.md`, `instructions.json`, `mcp.json`, `agent.log`; default
   workdir: `listen/` in the CLI config folder, private to you). Codex runs as
@@ -305,7 +309,9 @@ in User Panel). `workflow wait` listens on the live event stream (or long-polls 
 when the stream is not available; `--timeout 1-55` seconds, default 50) and returns every claimable
 lease of a step whose AI executor is **My harness** as one batch as soon as work appears; it never
 claims, so continue with `growcodes workflow claim <leaseId>` or let `growcodes listen` run them. `--loop --max-waits <n>` gives up
-after `n` empty waits. `spec review` is a deterministic check (no AI) of eight topics: problem and
+after `n` empty waits. When Grow restarts or the network is away, `--loop` keeps trying without a limit
+and returns work that was opened in between; without `--loop` the command says to wait again
+(`"connected": false` with `--json`, exit code 0). `spec review` is a deterministic check (no AI) of eight topics: problem and
 audience, core features, user roles, data and integrations, platforms, monetization, constraints
 and success metrics.
 
