@@ -4,6 +4,12 @@
  */
 import { flagBool, flagList, flagNumber, flagString } from '../args.js';
 import { usageError } from '../errors.js';
+import {
+  ConnectionMonitor,
+  describeConnection,
+  isOutage,
+  reconnectDelay,
+} from '../listen/connection.js';
 import { answerText } from '../listen/owner-questions.js';
 import {
   HARNESS_OWNER_QUESTION_LIMITS,
@@ -115,7 +121,11 @@ function describeQuestion(question: HarnessOwnerQuestion): string {
  * @param value - Result.
  */
 function renderAnswers(leaseId: string, value: unknown): string {
-  const result = (value ?? {}) as Partial<HarnessWaitForAnswersResult>;
+  const result = (value ?? {}) as Partial<HarnessWaitForAnswersResult> & {
+    connected?: boolean;
+  };
+  if (result.connected === false)
+    return `Grow cannot be reached right now, for example because it restarts for a new version. Your questions stay open. Wait again with: growcodes workflow answers ${leaseId}`;
   const questions = result.questions ?? [];
   const open = result.openCount ?? 0;
   return [
@@ -205,7 +215,8 @@ export const ownerQuestionCommands: CommandDef[] = [
     details:
       'Returns at once when there is a new answer or no question is open, else when the next answer comes or\n' +
       `after --timeout seconds (${HARNESS_WAIT_FOR_ANSWERS_SECONDS.min}-${HARNESS_WAIT_FOR_ANSWERS_SECONDS.max}, default ${HARNESS_WAIT_FOR_ANSWERS_SECONDS.default}; 0 does not wait). With --loop it waits until an answer\n` +
-      'arrives or no question is open. Every wait also keeps the job alive.',
+      'arrives or no question is open, also while Grow restarts or the network is away: it connects again by\n' +
+      'itself. Every wait also keeps the job alive.',
     flags: {
       timeout: {
         type: 'number',
@@ -230,15 +241,45 @@ export const ownerQuestionCommands: CommandDef[] = [
         );
       const loop = flagBool(ctx.args.flags, 'loop');
       const path = await nodesPath(ctx, `${seg(leaseId)}/questions/wait`);
-      for (let waits = 1; ; waits++) {
+      const monitor = new ConnectionMonitor((name, data) =>
+        ctx.out.info(describeConnection(name, data)),
+      );
+      const deadline = ctx.rt.now() + timeoutSeconds * 1000;
+      let waits = 0;
+      let failures = 0;
+      for (;;) {
         const started = ctx.rt.now();
-        const result = await ctx
-          .api()
-          .request<HarnessWaitForAnswersResult>('POST', path, {
-            body: { timeoutSeconds },
-            // The server holds the request for up to timeoutSeconds.
-            timeoutMs: (timeoutSeconds + 30) * 1000,
-          });
+        // Without --loop a new try only gets the time that is left.
+        const seconds = loop
+          ? timeoutSeconds
+          : Math.max(min, Math.ceil((deadline - started) / 1000));
+        let result: HarnessWaitForAnswersResult;
+        try {
+          result = await ctx
+            .api()
+            .request<HarnessWaitForAnswersResult>('POST', path, {
+              body: { timeoutSeconds: seconds },
+              // The server holds the request for up to that long.
+              timeoutMs: (seconds + 30) * 1000,
+            });
+        } catch (error) {
+          if (!isOutage(error)) throw error;
+          monitor.failed(error);
+          const pause = reconnectDelay(failures, Math.random, error);
+          failures += 1;
+          if (!loop && ctx.rt.now() + pause >= deadline) {
+            // No question list and no count: nobody knows them now.
+            ctx.out.result({ timedOut: true, connected: false }, (value) =>
+              renderAnswers(leaseId, value),
+            );
+            return;
+          }
+          await ctx.rt.sleep(pause);
+          continue;
+        }
+        monitor.answered();
+        failures = 0;
+        waits += 1;
         if (!loop || !result?.timedOut || !result.openCount) {
           ctx.out.result(result, (value) => renderAnswers(leaseId, value));
           return;

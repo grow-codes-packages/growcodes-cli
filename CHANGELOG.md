@@ -32,6 +32,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 - `growcodes listen` no longer submits a question as the result of a job (GRO-3384). It starts the agent once
   more so that it asks in the User Panel, and fails the job after a second time.
+- Waiting for the owner's answer survives a restart of Grow (GRO-3384), like waiting for work since 0.9.4:
+  `workflow answers --loop` connects again without a limit, without `--loop` it says "wait again" (exit code 0,
+  `"connected": false` with `--json`), and a cut-off `grow_get_owner_answers` tells the agent to call it again.
+- `growcodes listen` keeps a job whose agent ended while Grow restarts. It gave the job up after 2 seconds, and
+  could start the agent of a waiting job again without the answer when a proxy answered 404.
 
 ## [0.9.4] - 2026-12-28
 
