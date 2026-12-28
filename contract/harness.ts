@@ -823,8 +823,8 @@ export interface HarnessSubtaskList {
 
 /* ---------------------------------------------------------------------------
  * Questions of a connected AI app to the project owner. The app
- * never asks in its own chat: the question shows in the project journey of
- * the User Panel, and the app that holds the job gets the answer.
+ * never asks in its own chat: the question shows in the question box of
+ * the User Panel, on every page of the project, and the app that holds the job gets the answer.
  * ------------------------------------------------------------------------- */
 
 /** Bounds of a question to the project owner and its answer (characters / items). */

@@ -15,8 +15,8 @@ the `growcodes` CLI. The Grow Codes skills pack v{{version}} is installed.
   `grow-frontend-design` (design, page patterns and screenshot review for a project's UI) or
   `grow-stack-ops`.
 - **While you work on a Grow step, never ask the project owner in your own chat**: the owner is not there.
-  Ask every question about the project and every approval with `grow_ask_owner`; it shows in the project
-  journey of User Panel. Finish what does not depend on the answer, then call `grow_get_owner_answers`
+  Ask every question about the project and every approval with `grow_ask_owner`; it shows in the question
+  box of User Panel, on every page of the project. Finish what does not depend on the answer, then call `grow_get_owner_answers`
   again and again until it is there. Never guess, never end your turn with a question, never submit one
   as your output, and do not use your app's own question tool.
 - Always follow the `grow-safety` skill. In short: never use computer use, screen control or browser

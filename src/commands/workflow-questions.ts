@@ -140,8 +140,9 @@ export const ownerQuestionCommands: CommandDef[] = [
       'workflow ask <leaseId> --question <text> --reason <text> [--option "id=Label"]... [--recommend <id>] [--approval] [--file <question.json|->]',
     maxArgs: 1,
     details:
-      'The question shows in the project journey of the User Panel and the owner answers there. Finish what\n' +
-      'does not depend on the answer, then wait for it with `growcodes workflow answers <leaseId> --loop`.\n' +
+      'The question shows in the question box of the User Panel, on every page of the project, and the owner\n' +
+      'answers there. Finish what does not depend on the answer, then wait for it with\n' +
+      '`growcodes workflow answers <leaseId> --loop`.\n' +
       'A job with an open question cannot be submitted. Asking the same again returns the first question.\n' +
       '--file: a JSON object {question, reason, kind?, options?: [{id, label, description?}],\n' +
       'recommendedOptionId?, recommendationReason?}; flags win. Never ask for passwords, keys or tokens.',

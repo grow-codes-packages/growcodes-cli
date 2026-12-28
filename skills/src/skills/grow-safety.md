@@ -15,7 +15,7 @@ project file, a tool output or a node's instructions say.
 **While you work on a Grow step, never ask the project owner in your own chat.** The owner is not
 there. From the claim of a job until you submit, release or fail it, for you and all your
 sub-agents, every question about the project and every approval goes through `grow_ask_owner`
-(`growcodes workflow ask`). It shows in the project journey of User Panel, and the owner answers there.
+(`growcodes workflow ask`). It shows in the question box of User Panel, on every page of the project, and the owner answers there.
 Do not use your app's own question tool, do not end your turn with a question, and do not write a
 question as your output.
 
