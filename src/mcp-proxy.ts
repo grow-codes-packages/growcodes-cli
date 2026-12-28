@@ -5,6 +5,11 @@
  */
 import { usageError } from './errors.js';
 import type { TokenProvider } from './http.js';
+import {
+  isLostConnection,
+  LOST_WAIT_PAUSE_MS,
+  lostWaitReply,
+} from './mcp-wait.js';
 import { redactSecrets } from './redact.js';
 import { VERSION } from './version.js';
 
@@ -225,6 +230,8 @@ export interface BridgeOptions {
   drainMs?: number;
   /** How long ending the session on the server may take. */
   terminateMs?: number;
+  /** Pause before a wait that did not reach Grow is answered. */
+  lostWaitPauseMs?: number;
 }
 
 /**
@@ -309,12 +316,20 @@ export async function bridgeTransports(
         log(
           `growcodes mcp: ${redactSecrets(String((error as Error)?.message ?? error))}`,
         );
-        const reply = errorReply(message, error);
+        const again = isLostConnection(error) ? lostWaitReply(message) : null;
+        const reply = again ?? errorReply(message, error);
         if (!reply) return;
-        void local
-          .send(reply)
-          .catch(() => undefined)
-          .then(() => answered(message.id));
+        const send = (): void => {
+          // Cancelled in the meantime, or the harness is gone.
+          if (closed || !pending.has(message.id)) return;
+          void local
+            .send(reply)
+            .catch(() => undefined)
+            .then(() => answered(message.id));
+        };
+        if (again && !inputEnded)
+          setTimeout(send, options.lostWaitPauseMs ?? LOST_WAIT_PAUSE_MS);
+        else send();
       });
     };
     remote.onmessage = (message) => {

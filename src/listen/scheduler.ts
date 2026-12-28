@@ -40,6 +40,7 @@ import {
   type ListenAgent,
   type McpLaunch,
 } from './agents.js';
+import { ConnectionMonitor, isOutage, reconnectDelay } from './connection.js';
 import type { EffortLevel } from './effort.js';
 import { endsWithQuestion, type AgentFollowUp } from './owner-questions.js';
 import type { HarnessStreamHandlers } from './sse.js';
@@ -107,6 +108,8 @@ export interface ListenerState {
 export interface ListenerOptions {
   api: ListenApi;
   events: LeaseEventSource | null;
+  /** Shared with the event stream: whether Grow can be reached. */
+  monitor?: ConnectionMonitor;
   spawner: AgentSpawner;
   /** Projects to work on; null = every project the login may use. */
   projectIds: string[] | null;
@@ -257,6 +260,7 @@ function nodesPath(projectId: string, leaf = ''): string {
 /** The listener. */
 export class Listener {
   private readonly timing: ListenerTiming;
+  private readonly monitor: ConnectionMonitor;
   private readonly pending = new Map<string, PendingLease>();
   private readonly jobs = new Map<string, Job>();
   private readonly summary: ListenSummary = {
@@ -267,6 +271,8 @@ export class Listener {
     claimed: 0,
   };
   private mode: ListenerState['mode'] = 'connecting';
+  /** `listening` was reported for the current event stream. */
+  private announced = false;
   private stopping = false;
   private hardStopped = false;
   private claimingDone = false;
@@ -283,6 +289,7 @@ export class Listener {
    */
   constructor(private readonly options: ListenerOptions) {
     this.timing = { ...DEFAULT_TIMING, ...(options.timing ?? {}) };
+    this.monitor = options.monitor ?? new ConnectionMonitor();
     if (
       !Number.isInteger(options.concurrency) ||
       options.concurrency < 1 ||
@@ -313,7 +320,11 @@ export class Listener {
   /** Current counters. */
   state(): ListenerState {
     return {
-      mode: this.stopping ? 'stopping' : this.mode,
+      mode: this.stopping
+        ? 'stopping'
+        : this.monitor.lost
+          ? 'connecting'
+          : this.mode,
       busy: this.slotJobs().length,
       capacity: this.options.concurrency,
       waiting: this.pending.size,
@@ -340,14 +351,7 @@ export class Listener {
     );
     void this.sessionHeartbeat();
     this.status();
-    const receive = this.receive().catch((error: unknown) => {
-      this.options.reporter.event('error', {
-        ...errorFacts(error),
-        ...(error instanceof CliError ? { code: error.code } : {}),
-      });
-      this.fatal = error;
-      this.stop();
-    });
+    const receive = this.receive().catch((error: unknown) => this.end(error));
     try {
       await this.done;
       await receive;
@@ -362,6 +366,21 @@ export class Listener {
   }
 
   private fatal: unknown = null;
+
+  /**
+   * Grow refused this listener (signed out, no rights): stop with the error.
+   *
+   * @param error - Refusal.
+   */
+  private end(error: unknown): void {
+    if (this.fatal) return;
+    this.fatal = error;
+    this.options.reporter.event('error', {
+      ...errorFacts(error),
+      ...(error instanceof CliError ? { code: error.code } : {}),
+    });
+    if (!this.stopping) this.stop();
+  }
 
   /**
    * Stops the listener. First call: stop claiming, release leases whose agent
@@ -418,6 +437,7 @@ export class Listener {
           this.streamAbort.signal,
         );
         if (end === 'aborted' || this.stopping) return;
+        this.announced = false;
         this.options.reporter.event('fallback', {
           reason: 'event stream not available; long-polling instead',
         });
@@ -433,10 +453,13 @@ export class Listener {
     return {
       onReady: () => {
         this.mode = 'stream';
-        this.options.reporter.event('listening', {
-          transport: 'stream',
-          projectIds: this.options.projectIds,
-        });
+        // Not again after every new connection of the stream.
+        if (!this.announced)
+          this.options.reporter.event('listening', {
+            transport: 'stream',
+            projectIds: this.options.projectIds,
+          });
+        this.announced = true;
         this.status();
       },
       onSnapshot: (snapshot) => this.onSnapshot(snapshot),
@@ -581,7 +604,7 @@ export class Listener {
     if (this.claimTimer || this.claimablePicks() === 0) return;
     this.claimTimer = setTimeout(() => {
       this.claimTimer = null;
-      void this.claimNow();
+      this.claimNow().catch((error: unknown) => this.end(error));
     }, this.timing.claimDebounceMs);
   }
 
@@ -638,6 +661,7 @@ export class Listener {
    * regular leases up to the regular-slot cap.
    */
   private async claimLoop(): Promise<void> {
+    let failures = 0;
     while (this.claimablePicks() > 0) {
       const subtasks = this.pendingOf(true);
       let projectId: string;
@@ -671,18 +695,25 @@ export class Listener {
           { body },
         );
       } catch (error) {
-        this.options.reporter.event('claim_failed', {
-          projectId,
-          ...errorFacts(error),
-        });
+        // One line per series of failures, none when the user already knows.
+        if (failures === 0 && !this.monitor.lost)
+          this.options.reporter.event('claim_failed', {
+            projectId,
+            ...errorFacts(error),
+          });
         if (error instanceof CliError && [401, 403].includes(error.status ?? 0))
           throw error;
         await this.options.sleep(
-          this.timing.claimRetryMs,
+          Math.max(
+            this.timing.claimRetryMs,
+            reconnectDelay(failures, Math.random, error),
+          ),
           this.lifetime.signal,
         );
+        failures += 1;
         continue;
       }
+      failures = 0;
       const claimed = result?.claimed ?? [];
       for (const claim of claimed) this.pending.delete(claim.lease.leaseId);
       if (subtaskClaim) {
@@ -1269,10 +1300,11 @@ export class Listener {
             { body: { leaseIds: chunk.map((j) => j.lease.leaseId) } },
           );
         } catch (error) {
-          this.options.reporter.event('heartbeat_failed', {
-            projectId,
-            ...errorFacts(error),
-          });
+          if (!this.monitor.lost)
+            this.options.reporter.event('heartbeat_failed', {
+              projectId,
+              ...errorFacts(error),
+            });
           continue;
         }
         for (const lost of result?.lost ?? []) {
@@ -1321,6 +1353,34 @@ export class Listener {
    */
   private async poll(rounds: number): Promise<void> {
     let projects = this.options.projectIds;
+    /** Failed requests in a row. */
+    let failures = 0;
+    /** Pauses after a passing failure; a refusal ends the listener. */
+    const failed = async (error: unknown, projectId?: string) => {
+      if (this.stopping) return;
+      if (isOutage(error)) this.monitor.failed(error);
+      else if (
+        error instanceof CliError &&
+        // With --all one project may be gone; the others go on.
+        (this.options.projectIds || error.status !== 404)
+      )
+        throw error;
+      else if (failures === 0)
+        this.options.reporter.event('error', {
+          ...(projectId ? { projectId } : {}),
+          ...errorFacts(error),
+        });
+      await this.options.sleep(
+        Math.max(2000, reconnectDelay(failures, Math.random, error)),
+        this.lifetime.signal,
+      );
+      failures += 1;
+    };
+    /** Grow answered. */
+    const answered = (): void => {
+      failures = 0;
+      this.monitor.answered();
+    };
     for (let round = 0; round < rounds && !this.stopping; round++) {
       if (this.free() === 0) {
         await this.options.sleep(2000, this.lifetime.signal);
@@ -1329,11 +1389,9 @@ export class Listener {
       if (!projects) {
         try {
           projects = await this.options.listProjects();
+          answered();
         } catch (error) {
-          this.options.reporter.event('error', {
-            ...errorFacts(error),
-          });
-          await this.options.sleep(10_000, this.lifetime.signal);
+          await failed(error);
           continue;
         }
         if (projects.length === 0) {
@@ -1357,21 +1415,16 @@ export class Listener {
               {
                 query: { timeoutSeconds: seconds },
                 timeoutMs: (seconds + 30) * 1000,
+                signal: this.lifetime.signal,
               },
             );
+          answered();
           for (const lease of result?.leases ?? [])
             this.learn({ ...lease, projectId: lease.projectId ?? projectId });
           if (this.pending.size) await this.claimNow();
         } catch (error) {
-          if (
-            error instanceof CliError &&
-            [401, 403].includes(error.status ?? 0)
-          )
-            throw error;
-          this.options.reporter.event('error', {
-            projectId,
-            ...errorFacts(error),
-          });
+          await failed(error, projectId);
+          continue;
         }
         // Never spin when the server answers early with nothing.
         const elapsed = Date.now() - started;

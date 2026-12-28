@@ -29,6 +29,11 @@ import {
   type ListenReporter,
   type ListenerState,
 } from '../listen/scheduler.js';
+import {
+  ConnectionMonitor,
+  describeConnection,
+  isOutage,
+} from '../listen/connection.js';
 import { HarnessEventStream, abortableSleep } from '../listen/sse.js';
 import { harnessPaths } from '../paths.js';
 import { redactSecrets, redactValue } from '../redact.js';
@@ -202,6 +207,9 @@ export function describeListenEvent(
       return `${lease} goes on: no question is open any more`;
     case 'question_in_chat':
       return `${lease}: the agent asked in its own chat; starting it again so it asks in the User Panel`;
+    case 'connection_lost':
+    case 'connection_back':
+      return describeConnection(name, data);
     case 'fallback':
       return `Event stream not available; long-polling instead.`;
     case 'stopping':
@@ -334,6 +342,9 @@ export const listenCommands: CommandDef[] = [
       'Swarm sub-tasks get priority; leases that are not sub-tasks use at most',
       'concurrency - ceil(concurrency / 4) slots so sub-tasks always find a free slot.',
       'With --concurrency 1 the one slot takes either, so sub-tasks cannot run in parallel.',
+      '',
+      'When Grow restarts or the network is away, the listener connects again by itself (pauses of 1 to',
+      '30 seconds, no limit) and takes work that was opened in between. Running agents keep running.',
       '',
       'Ctrl+C: stop claiming, release leases that have not started or wait for your answer, let running',
       'agents finish.',
@@ -482,25 +493,33 @@ export const listenCommands: CommandDef[] = [
           'unsupported',
           EXIT_CODES.usage,
         );
-      // Fails early (exit 3) when not logged in.
-      await ctx.session.getToken();
+      // Fails early (exit 3) when not logged in; waits when Grow is away.
+      await ctx.session.getToken().catch((error: unknown) => {
+        if (!isOutage(error)) throw error;
+      });
       const reporter = createReporter(ctx);
       const effortLevels = await resolveEffortLevels(ctx, agent, {
         model,
         agentArgs,
         warn: (message) => reporter.event('warning', { message }),
       });
+      const monitor = new ConnectionMonitor((name, data) =>
+        reporter.event(name, data),
+      );
       const events = new HarnessEventStream({
         apiUrl: ctx.apiUrl,
         fetch: ctx.rt.fetch,
         tokens: ctx.session,
         projectIds,
+        monitor,
+        probe: () => sendHeartbeat(ctx, projectIds?.[0], undefined, 10_000),
         log: (message, traceId) =>
           reporter.event('error', { message, ...(traceId ? { traceId } : {}) }),
       });
       const listener = new Listener({
         api: ctx.api(),
         events,
+        monitor,
         spawner,
         projectIds,
         listProjects: () => listProjectIds(ctx),

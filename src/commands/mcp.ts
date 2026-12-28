@@ -8,6 +8,7 @@ import {
   sessionFetch,
   type MessageTransport,
 } from '../mcp-proxy.js';
+import { answeredFetch } from '../mcp-wait.js';
 import type { CommandDef } from './types.js';
 
 /** MCP proxy command. */
@@ -33,11 +34,13 @@ export const mcpCommands: CommandDef[] = [
       const remote: MessageTransport = new StreamableHTTPClientTransport(
         new URL(url),
         {
-          fetch: sessionFetch(authorizedFetch(ctx.session, ctx.rt.fetch), () =>
-            remote.send({
-              jsonrpc: '2.0',
-              method: 'notifications/initialized',
-            }),
+          fetch: answeredFetch(
+            sessionFetch(authorizedFetch(ctx.session, ctx.rt.fetch), () =>
+              remote.send({
+                jsonrpc: '2.0',
+                method: 'notifications/initialized',
+              }),
+            ),
           ),
         },
       ) as unknown as MessageTransport;

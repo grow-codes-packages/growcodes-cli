@@ -33,6 +33,30 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 - `growcodes listen` no longer submits a question as the result of a job (GRO-3384). It starts the agent once
   more so that it asks in the User Panel, and fails the job after a second time.
 
+## [0.9.4] - 2026-12-28
+
+### Fixed
+
+- Waiting for work survives a restart of Grow, for example a release (GRO-3389). `workflow wait --loop`
+  ended with a network error after a few seconds without a server, so nobody listened any more. It and
+  `growcodes listen` now keep trying without a limit, with random pauses that grow from 1 to 30 seconds,
+  and take work that was opened in between. They say once that the connection is lost and once that it is
+  back; before, `listen` printed an error every 2 seconds.
+- A refusal ends the waiting at once with its reason: signed out, no rights, wrong project, version too
+  old. `listen` repeated some of them without end. The wait time of a "too many requests" answer is
+  respected.
+- A server that is away while the sign-in key is renewed no longer counts as "Your login expired".
+- `growcodes mcp` answers a call whose connection broke; the AI app waited for it until its own time
+  limit. A cut-off `grow_wait_for_work` tells the agent to call it again.
+- `growcodes login` keeps waiting for the approval while the server is away.
+
+### Changed
+
+- `workflow wait` without `--loop` says "wait again" (exit code 0, `"connected": false` with `--json`)
+  instead of failing when Grow cannot be reached.
+- `growcodes listen --json` has the events `connection_lost` and `connection_back`. `listening` is
+  reported once, not after every new connection.
+
 ## [0.9.3] - 2026-12-28
 
 ### Fixed

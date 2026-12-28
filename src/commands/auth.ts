@@ -49,6 +49,7 @@ export async function sendHeartbeat(
   ctx: CommandContext,
   projectId?: string,
   load?: { capacity: number; busy: number },
+  timeoutMs?: number,
 ): Promise<boolean> {
   const credential = await ctx.session.credential().catch(() => null);
   if (!credential || credential.kind === 'api_key') return false;
@@ -61,7 +62,10 @@ export async function sendHeartbeat(
     ...(load ? { capacity: load.capacity, busy: load.busy } : {}),
   };
   try {
-    await ctx.api().request('POST', 'harness/sessions/heartbeat', { body });
+    await ctx.api().request('POST', 'harness/sessions/heartbeat', {
+      body,
+      timeoutMs,
+    });
     return true;
   } catch {
     return false;
