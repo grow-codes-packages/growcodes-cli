@@ -27,8 +27,10 @@ tables, forms, settings), so one identity must hold on every page. Edit code wit
 - Design settings come from the node instructions (palette, heading and body fonts, styles, mood, notes,
   the UI framework `uiFramework` and the icon pack `iconPack`), else from an existing `DESIGN.md`, else
   from the frontend's `package.json` and theme. The owner's settings always win, even when they choose a
-  look this skill calls a cliché. In a claimed node, do not ask: decide what is missing and write the
-  assumption in DESIGN.md. In a direct chat, ask the user once when the framework or palette is unknown.
+  look this skill calls a cliché. In a claimed node, decide small things that are
+  missing yourself and write the assumption in DESIGN.md; a choice that changes the product (what a page
+  offers, who sees it, a new brand look) goes to the owner through `grow_ask_owner`, never into your chat.
+  In a direct chat without a job, ask the user once when the framework or palette is unknown.
 - Name the subject, the audience and the primary job before designing. The subject's industry, materials and
   vernacular are where distinctive choices come from. Use the project's real entities, fields, roles and
   numbers everywhere: never lorem ipsum.

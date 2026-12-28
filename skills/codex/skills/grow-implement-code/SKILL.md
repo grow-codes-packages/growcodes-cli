@@ -3,7 +3,7 @@ name: grow-implement-code
 description: "How to write and fix code for a Grow Codes project through the Grow workspace tools - read before writing, make exact edits, run the project's own checks and tests with grow_exec, use git safely, and report only what the evidence shows. Use when a claimed node's skillHint is grow-implement-code or the user asks to change a project's code in its sandbox or on a stack service."
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-implement-code.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Implement code in a Grow project
 
@@ -35,10 +35,13 @@ and the same `stack-vm` subcommands with a service name first for a stack servic
   and once; include enough surrounding lines to be unique.
 - `grow_write_file` for new files or full rewrites; pass `expectedSha256` of the version you read so
   you never overwrite someone else's change.
-- `grow_delete_file` only with the user's approval (see the `grow-safety` skill).
+- `grow_delete_file` only with an approval; in a claimed job it comes from `grow_ask_owner`, never from your
+  chat (see the `grow-safety` skill).
 - Files are at most 2 MB per read or write. Keep changes focused on the task; do not reformat
   unrelated code or touch files outside the task.
 - No secrets in code, config or tests: read them from the environment or the project's secret store.
+- Choose names, structure and other details yourself, the way the project does it. In a claimed job, ask
+  with `grow_ask_owner` when a choice changes what the product does and nothing you can read decides it.
 
 ## 3. Check your work
 
@@ -50,7 +53,7 @@ and the same `stack-vm` subcommands with a service name first for a stack servic
   narrower command (`... 2>&1 | tail -n 200`, one test file) rather than repeating the same one.
 - A slow command: `timing` in the result splits `totalMs` into `queueMs`, `transportMs` and `commandMs`
   (CLI: `--timing`), so you see whether the command itself is slow. When a call fails, name the
-  `traceId` of the error (CLI: `Trace ID`), if there is one, in your report to the user.
+  `traceId` of the error (CLI: `Trace ID`), if there is one, in your report.
 - Wait for readiness with a bounded loop in one command, for example
   `timeout 60s sh -c 'until curl -fsS http://127.0.0.1:PORT/health >/dev/null; do sleep 1; done'`,
   instead of fixed sleeps. Send `grow_heartbeat_node` between long commands of a claimed lease.
@@ -61,8 +64,8 @@ and the same `stack-vm` subcommands with a service name first for a stack servic
 
 - `grow_git` with `op: "status"` and `op: "diff"` to review your change before committing.
 - `op: "commit"` with a short message saying what changed and why.
-- `op: "push"` and `op: "pull"` only when the instructions or the user say so; ask before a push the
-  user did not request.
+- `op: "push"` and `op: "pull"` only when the instructions or the user say so; any other push needs an
+  approval (the `grow-safety` skill, section 6).
 
 ## 5. Prove a feature with a picture
 

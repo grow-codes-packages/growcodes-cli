@@ -62,6 +62,8 @@ connected to. Never replace it with another host.
 
 ## 3. Ask the user
 
+Setup of this computer is a matter for this chat. Do it before you claim a job.
+
 Say what you will run, where it installs, and why. For example: "Grow Codes works best with its
 command-line tool, growcodes. It installs the Grow skills into this app and keeps them up to date.
 May I run `curl -fsSL https://downloads.grow.codes/cli/install.sh | sh`? It installs into

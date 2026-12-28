@@ -9,13 +9,14 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { describeListenEvent } from '../src/commands/listen.js';
+import { describeListenEvent, statusLine } from '../src/commands/listen.js';
 import { parseSubtasks } from '../src/commands/workflow.js';
 import { CliError } from '../src/errors.js';
 import {
   buildAgentPlan,
   extractFinalMessage,
   defaultAgentArgs,
+  noQuestionToolArgs,
   splitArgs,
   buildLeasePrompt,
   tailBuffer,
@@ -26,7 +27,12 @@ import {
   type AgentSpawner,
 } from '../src/listen/agents.js';
 import {
+  answersSection,
+  endsWithQuestion,
+} from '../src/listen/owner-questions.js';
+import {
   Listener,
+  MAX_ANSWER_RESTARTS,
   regularSlotCap,
   type ListenApi,
   type LeaseEventSource,
@@ -38,7 +44,10 @@ import {
   type HarnessStreamHandlers,
 } from '../src/listen/sse.js';
 import { main } from '../src/main.js';
-import type { HarnessNodeLease } from '../src/wire-types.js';
+import type {
+  HarnessNodeLease,
+  HarnessOwnerQuestion,
+} from '../src/wire-types.js';
 import {
   API,
   BASE,
@@ -78,6 +87,36 @@ function lease(id: string, minute = 0, extra: Partial<HarnessNodeLease> = {}) {
     lastErrors: null,
     ...extra,
   } satisfies HarnessNodeLease;
+}
+
+/** A question to the project owner; `answer` answers it with own words. */
+function ownerQuestion(
+  id: string,
+  answer: string | null = null,
+  extra: Partial<HarnessOwnerQuestion> = {},
+): HarnessOwnerQuestion {
+  return {
+    questionId: id,
+    mine: true,
+    kind: 'decision',
+    status: answer === null ? 'open' : 'answered',
+    question: `Which ${id}?`,
+    reason: 'The data model depends on it',
+    options: [],
+    recommendedOptionId: null,
+    recommendationReason: null,
+    answer:
+      answer === null
+        ? null
+        : {
+            optionId: null,
+            optionLabel: null,
+            text: answer,
+            answeredAt: `2026-12-28T10:00:00.${id.length}Z`,
+          },
+    askedAt: '2026-12-28T09:00:00Z',
+    ...extra,
+  };
 }
 
 /** Waits until a condition holds (real time). */
@@ -145,7 +184,14 @@ function fakeApi(state: {
   lost?: Map<string, string>;
   /** Simulates a server that ignores `max` and hands out every eligible lease. */
   overClaim?: boolean;
+  /** Questions to the owner by lease id. */
+  questions?: Record<string, HarnessOwnerQuestion[]>;
+  /** A server from before the questions (no routes, no fields). */
+  oldServer?: boolean;
 }) {
+  /** Whether a lease has an open question. */
+  const isOpen = (id: string): boolean =>
+    (state.questions?.[id] ?? []).some((q) => q.status === 'open');
   const calls: Array<{ method: string; path: string; body?: unknown }> = [];
   const api: ListenApi = {
     async request<T>(
@@ -184,6 +230,26 @@ function fakeApi(state: {
           ...(effort === undefined ? {} : { requestedEffort: effort }),
         } as T;
       }
+      if (p.endsWith('/questions/wait')) {
+        if (state.oldServer)
+          throw new CliError('Not found', 'platform_api_not_found', 1, {
+            status: 404,
+          });
+        const questions = state.questions?.[p.split('/').at(-3) ?? ''] ?? [];
+        return {
+          questions,
+          openCount: questions.filter((q) => q.status === 'open').length,
+          timedOut: false,
+        } as T;
+      }
+      if (p.endsWith('/submit')) {
+        const id = p.split('/').at(-2) ?? '';
+        if (isOpen(id))
+          throw new CliError('Wait for the answer', 'owner_answer_pending', 1, {
+            status: 409,
+          });
+        return { accepted: true } as T;
+      }
       if (p.endsWith('/heartbeat-batch')) {
         const ids = (options.body as { leaseIds: string[] }).leaseIds;
         const lost = ids
@@ -195,6 +261,7 @@ function fakeApi(state: {
         return {
           ok: ids.filter((id) => !lost.some((l) => l.leaseId === id)),
           lost,
+          ...(state.oldServer ? {} : { waitingForOwner: ids.filter(isOpen) }),
         } as T;
       }
       if (p.endsWith('/wait')) {
@@ -560,6 +627,8 @@ describe('agent command lines', () => {
       '--output-format',
       'stream-json',
       '--verbose',
+      '--disallowedTools',
+      'AskUserQuestion',
       '--mcp-config',
       '/w/L1/mcp.json',
       '--strict-mcp-config',
@@ -571,6 +640,27 @@ describe('agent command lines', () => {
       '--permission-mode',
       'dontAsk',
     ]);
+  });
+
+  it("switches Claude Code's question tool off, also with --agent-args, and never twice", () => {
+    const off = ['--disallowedTools', 'AskUserQuestion'];
+    const args = buildAgentPlan('claude', {
+      ...common,
+      agentArgs: ['--allowedTools', 'mcp__grow__*'],
+    }).args;
+    expect(args.join(' ')).toContain(off.join(' '));
+    expect(noQuestionToolArgs(['--disallowedTools', 'Bash'])).toEqual(off);
+    expect(noQuestionToolArgs(['--allowedTools', 'AskUserQuestion'])).toEqual(
+      off,
+    );
+    for (const own of [
+      '--disallowedTools Bash AskUserQuestion',
+      '--disallowed-tools=Bash,AskUserQuestion',
+    ])
+      expect(noQuestionToolArgs(own.split(' '))).toEqual([]);
+    expect(buildAgentPlan('codex', common).args.join(' ')).not.toContain(
+      'AskUserQuestion',
+    );
   });
 
   it('custom runs the command line through the shell with the prompt on stdin', () => {
@@ -615,14 +705,16 @@ describe('agent command lines', () => {
     expect(text).toMatch(/Never use computer use/);
   });
 
-  it('lets a job restart, stop and start the development stack without waiting for an approval', () => {
+  it('lets a job restart, stop and start the development stack without an approval', () => {
     const text = buildLeasePrompt(lease('L9'), null).replace(/\s+/g, ' ');
     expect(text).toContain(
       'This is a development stack: restart, stop or start it and install packages when the job needs it.',
     );
     expect(text).toContain('After a stop, start it again.');
-    expect(text).toContain('Never wait for an approval');
-    expect(text).toContain('Never delete data or volumes.');
+    expect(text).toContain('Restarts and installs need no approval.');
+    expect(text).toContain(
+      'Never delete data or volumes without an approval of the owner through `grow_ask_owner`.',
+    );
     expect(text).toMatch(/Never publish/);
   });
 
@@ -633,9 +725,364 @@ describe('agent command lines', () => {
     ).replace(/\s+/g, ' ');
     expect(text).toContain('the parent job does it');
     expect(text).toContain('never stop the stack');
-    expect(text).toContain('Never wait for an approval');
-    expect(text).toContain('Never delete data or volumes.');
+    expect(text).toContain('Restarts and installs need no approval.');
+    expect(text).toContain(
+      'Never delete data or volumes without an approval of the owner through `grow_ask_owner`.',
+    );
     expect(text).not.toContain('restart, stop or start it and install');
+  });
+});
+
+describe('questions to the project owner', () => {
+  it('finds a question at the end of a message, not in headings, code or results', () => {
+    for (const text of [
+      'Which database should I use?',
+      'I need to know:\n\n**Should the shop be public?**',
+      'Which one?\n\n1. Postgres\n2. MySQL',
+      'Two ways are possible.\n- A\n- B\nPlease choose one.',
+      'I am waiting for your approval.',
+      'کدام پایگاه داده؟',
+    ])
+      expect(endsWithQuestion(text), text).toBe(true);
+    for (const text of [
+      '',
+      'Done. All 12 tests pass.',
+      '# FAQ\n\n## What does it do?\n- It sells books',
+      'Why Postgres? Because the data is relational.',
+      'The query:\n```sql\nselect 1 where a = ?\n```',
+    ])
+      expect(endsWithQuestion(text), text).toBe(false);
+  });
+
+  it('writes answers and earlier decisions into the prompt', () => {
+    expect(answersSection([ownerQuestion('a')])).toEqual([]);
+    const text = buildLeasePrompt(lease('L9'), null, [
+      ownerQuestion('db', 'Postgres\nplease', { mine: false }),
+      ownerQuestion('drop', null, {
+        kind: 'approval',
+        status: 'answered',
+        answer: {
+          optionId: 'refuse',
+          optionLabel: 'Refuse',
+          text: 'keep it',
+          answeredAt: 't',
+        },
+      }),
+    ]);
+    expect(text).toContain(
+      '- Question (from another job of this step): Which db?\n  Answer: Postgres / please',
+    );
+    expect(text).toContain(
+      '- Approval: Which drop?\n  Answer: Refuse (refuse). Note: keep it',
+    );
+  });
+
+  it('the prompt sends every question and approval to grow_ask_owner', () => {
+    const text = buildLeasePrompt(lease('L9'), null).replace(/\s+/g, ' ');
+    expect(text).toContain('Nobody reads your chat.');
+    expect(text).toContain('never end with a question');
+    expect(text).toContain('call `grow_get_owner_answers` again and again');
+    expect(text).toContain('Never guess and never submit without it.');
+    expect(text).toContain('only after the owner approved it');
+    expect(text).not.toContain('nobody can answer');
+    expect(text).not.toContain('This job goes on');
+  });
+
+  /** Ends an agent with a last message in its log. */
+  function finish(proc: FakeProc, message: string, extra = ''): void {
+    fs.appendFileSync(
+      path.join(proc.plan.cwd, 'agent.log'),
+      `${extra}${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: message } })}\n`,
+    );
+    proc.exit(0);
+  }
+
+  /** A listener with codex agents, fast heartbeats and these leases. */
+  function start(
+    leases: HarnessNodeLease[],
+    more: Partial<Parameters<typeof fakeApi>[0]> = {},
+    over: Partial<ListenerOptions> = {},
+  ) {
+    const state = {
+      claimable: leases.slice(),
+      accepted: new Set<string>(),
+      questions: {} as Record<string, HarnessOwnerQuestion[]>,
+      ...more,
+    };
+    const { api, calls } = fakeApi(state);
+    const spawner = fakeSpawner();
+    const made = makeListener({
+      api,
+      spawner,
+      agent: 'codex',
+      exec: undefined,
+      once: true,
+      events: snapshotSource(leases),
+      timing: {
+        claimDebounceMs: 1,
+        tickMs: 5,
+        heartbeatMs: 10,
+        ownerPollMs: 10,
+      },
+      ...over,
+    });
+    /** Paths called that end like this. */
+    const called = (end: string) => calls.filter((c) => c.path.endsWith(end));
+    return {
+      ...made,
+      state,
+      spawner,
+      calls,
+      called,
+      names: () => made.events.map((e) => e.name),
+      running: made.listener.run(),
+    };
+  }
+
+  it('starts the agent again with the answer when it ended with an open question', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    t.state.questions.A = [ownerQuestion('db')];
+    finish(t.spawner.procs[0], 'I asked the owner and wait.');
+    await until(() => t.listener.state().waitingForOwner === 1);
+    expect(t.listener.state().busy).toBe(0);
+    const beats = t.called('/heartbeat-batch').length;
+    await until(() => t.called('/heartbeat-batch').length > beats + 2);
+    expect(t.spawner.procs).toHaveLength(1);
+    t.state.questions.A = [ownerQuestion('db', 'Postgres')];
+    await until(() => t.spawner.procs.length === 2);
+    expect(t.listener.state()).toMatchObject({ busy: 1, waitingForOwner: 0 });
+    const prompt = t.spawner.procs[1].plan.stdin;
+    expect(prompt).toContain('- Question: Which db?\n  Answer: Postgres');
+    expect(prompt).toContain('## This job goes on');
+    expect(prompt).toContain('> I asked the owner and wait.');
+    // The answer is known now: a useful last message is submitted.
+    finish(t.spawner.procs[1], 'All done with Postgres.');
+    expect(await t.running).toMatchObject({ accepted: 1, claimed: 1 });
+    expect(t.called('/submit').map((c) => c.body)).toEqual([
+      { output: 'All done with Postgres.' },
+    ]);
+    expect(t.spawner.procs).toHaveLength(2);
+    expect(t.names()).toEqual(
+      expect.arrayContaining(['waiting_for_owner', 'waiting_for_owner_ended']),
+    );
+  });
+
+  it('waits too when only the submit says that an answer is pending', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    const api = (t.listener as unknown as { options: { api: ListenApi } })
+      .options;
+    const real = api.api;
+    let blind = true;
+    api.api = {
+      request: async <T>(method: string, p: string, options?: object) => {
+        if (blind && p.endsWith('/heartbeat-batch'))
+          return { ok: ['A'], lost: [] } as T;
+        if (blind && p.endsWith('/questions/wait'))
+          throw new CliError('Busy', 'harness_wait_limit', 1, { status: 429 });
+        return real.request<T>(method, p, options);
+      },
+    };
+    t.state.questions.A = [ownerQuestion('db')];
+    finish(t.spawner.procs[0], 'Finished.');
+    await until(() => t.listener.state().waitingForOwner === 1);
+    blind = false;
+    t.state.questions.A = [ownerQuestion('db', 'Postgres')];
+    await until(() => t.spawner.procs.length === 2);
+    finish(t.spawner.procs[1], 'Finished with Postgres.');
+    expect(await t.running).toMatchObject({ accepted: 1, failed: 0 });
+  });
+
+  it('goes on when the answer came just as the agent ended, but not when the agent read it', async () => {
+    const answered = ownerQuestion('db', 'Postgres');
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    t.state.questions.A = [answered];
+    finish(t.spawner.procs[0], 'I asked the owner.');
+    await until(() => t.spawner.procs.length === 2);
+    finish(t.spawner.procs[1], 'Done.');
+    expect(await t.running).toMatchObject({ accepted: 1 });
+
+    const read = start([lease('B')]);
+    await until(() => read.spawner.procs.length === 1);
+    read.state.questions.B = [answered];
+    finish(
+      read.spawner.procs[0],
+      'Done.',
+      `{"type":"tool","at":"${answered.answer?.answeredAt}"}\n`,
+    );
+    expect(await read.running).toMatchObject({ accepted: 1 });
+    expect(read.spawner.procs).toHaveLength(1);
+  });
+
+  it('never submits a question: corrects the agent once, then fails the job', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    finish(t.spawner.procs[0], 'Which database do you want?');
+    await until(() => t.spawner.procs.length === 2);
+    const prompt = t.spawner.procs[1].plan.stdin;
+    expect(prompt).toContain('ended with a question in its own chat');
+    expect(prompt).toContain('> Which database do you want?');
+    finish(t.spawner.procs[1], 'Postgres or MySQL?');
+    expect(await t.running).toMatchObject({ failed: 1, accepted: 0 });
+    expect(t.called('/submit')).toHaveLength(0);
+    expect(t.spawner.procs).toHaveLength(2);
+    const { reason } = t.called('/A/fail')[0].body as { reason: string };
+    expect(reason).toContain('grow_ask_owner');
+    expect(reason).toContain('Postgres or MySQL?');
+  });
+
+  it('submits JSON output that contains a question', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    finish(t.spawner.procs[0], '```json\n{"faq":"Which size?"}\n```');
+    expect(await t.running).toMatchObject({ accepted: 1 });
+    expect(t.called('/submit')[0].body).toEqual({
+      output: { faq: 'Which size?' },
+    });
+  });
+
+  it('gives the slot of a waiting job to others, within a bound, and counts it again after the answer', async () => {
+    const leases = Array.from({ length: 5 }, (_, i) => lease(`J${i}`, i));
+    const t = start(leases, {}, { concurrency: 1, once: false });
+    await until(() => t.spawner.procs.length === 1);
+    t.state.questions.J0 = [ownerQuestion('db')];
+    await t.listener.heartbeatAll();
+    await until(() => t.spawner.procs.length === 2);
+    expect(t.listener.state()).toMatchObject({ busy: 1, waitingForOwner: 1 });
+    // One slot: only one waiting job may stay outside of it.
+    t.state.questions.J1 = [ownerQuestion('db')];
+    await until(() => t.listener.state().waitingForOwner === 2);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(t.spawner.procs).toHaveLength(2);
+    expect(t.listener.state().busy).toBe(1);
+    // Both answered: both count, nothing is started twice.
+    t.state.questions.J0 = [ownerQuestion('db', 'x')];
+    t.state.questions.J1 = [ownerQuestion('db', 'x')];
+    await until(() => t.listener.state().waitingForOwner === 0);
+    expect(t.listener.state().busy).toBe(2);
+    t.state.accepted.add('J0');
+    t.spawner.procs[0].exit(0);
+    await until(() => t.listener.state().busy === 1);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(t.spawner.procs).toHaveLength(2);
+    t.state.accepted.add('J1');
+    t.spawner.procs[1].exit(0);
+    await until(() => t.spawner.procs.length === 3);
+    t.listener.stop();
+    t.listener.stop();
+    await t.running;
+  });
+
+  it('first Ctrl+C releases waiting jobs, with or without an agent, and lets others finish', async () => {
+    const leases = ['A', 'B', 'C'].map((id, i) => lease(id, i));
+    const t = start(leases, {}, { concurrency: 4, once: false });
+    await until(() => t.spawner.procs.length === 3);
+    t.state.questions = { A: [ownerQuestion('a')], B: [ownerQuestion('b')] };
+    finish(procOf(t.spawner.procs, 'A'), 'Asked.');
+    await until(() => t.listener.state().waitingForOwner === 2);
+    t.listener.stop();
+    await until(() => t.called('/release').length === 2);
+    expect(procOf(t.spawner.procs, 'B').killed).toBe(true);
+    expect(procOf(t.spawner.procs, 'C').killed).toBe(false);
+    t.state.accepted.add('C');
+    procOf(t.spawner.procs, 'C').exit(0);
+    expect(await t.running).toMatchObject({
+      accepted: 1,
+      released: 2,
+      failed: 0,
+    });
+    expect(t.events.find((e) => e.name === 'stopping')?.data).toEqual({
+      running: 1,
+      waitingForOwner: 2,
+    });
+    expect(t.spawner.procs).toHaveLength(3);
+  });
+
+  it('keeps an agent on Ctrl+C when its answer has just arrived', async () => {
+    const t = start(
+      [lease('A')],
+      {},
+      {
+        once: false,
+        timing: { claimDebounceMs: 1, tickMs: 5 },
+      },
+    );
+    await until(() => t.spawner.procs.length === 1);
+    t.state.questions.A = [ownerQuestion('a')];
+    await t.listener.heartbeatAll();
+    expect(t.listener.state().waitingForOwner).toBe(1);
+    // The next heartbeat is 15 s away; stopping asks at once.
+    t.state.questions.A = [ownerQuestion('a', 'yes')];
+    t.listener.stop();
+    await until(() => t.listener.state().waitingForOwner === 0);
+    expect(t.spawner.procs[0].killed).toBe(false);
+    t.state.accepted.add('A');
+    t.spawner.procs[0].exit(0);
+    expect(await t.running).toMatchObject({ accepted: 1, released: 0 });
+  });
+
+  it('stops waiting when the run of the job ends', async () => {
+    const t = start([lease('A')]);
+    await until(() => t.spawner.procs.length === 1);
+    t.state.questions.A = [ownerQuestion('a')];
+    finish(t.spawner.procs[0], 'Asked.');
+    await until(() => t.listener.state().waitingForOwner === 1);
+    t.listener.onRun({
+      type: 'run.stopped',
+      at: 'now',
+      projectId: P,
+      executionId: 'run-A',
+      status: 'cancelled',
+    });
+    expect(await t.running).toMatchObject({ lost: 1, failed: 0 });
+    expect(t.spawner.procs).toHaveLength(1);
+  });
+
+  it('does not start an agent again for ever', async () => {
+    const t = start([lease('A')]);
+    for (let i = 0; i <= MAX_ANSWER_RESTARTS; i++) {
+      await until(() => t.spawner.procs.length === i + 1);
+      t.state.questions.A = [ownerQuestion(`q${i}`, 'yes')];
+      finish(t.spawner.procs[i], 'Asked.');
+    }
+    expect(await t.running).toMatchObject({ failed: 1 });
+    expect(t.spawner.procs).toHaveLength(MAX_ANSWER_RESTARTS + 1);
+  });
+
+  it('behaves as before with a server that has no questions', async () => {
+    const t = start([lease('A')], { oldServer: true });
+    await until(() => t.spawner.procs.length === 1);
+    finish(t.spawner.procs[0], 'Is this the result?');
+    expect(await t.running).toMatchObject({ accepted: 1 });
+    expect(t.called('/submit')[0].body).toEqual({
+      output: 'Is this the result?',
+    });
+    expect(t.names()).not.toContain('waiting_for_owner');
+  });
+
+  it('shows waiting jobs in the status line and the log', () => {
+    const state = {
+      mode: 'stream' as const,
+      busy: 1,
+      capacity: 8,
+      waiting: 0,
+      waitingForOwner: 0,
+      accepted: 2,
+      failed: 0,
+      lost: 0,
+    };
+    expect(statusLine(state)).not.toContain('your answer');
+    expect(statusLine({ ...state, waitingForOwner: 2 })).toContain(
+      '2 waiting for your answer in the User Panel',
+    );
+    expect(describeListenEvent('waiting_for_owner', { leaseId: 'A' })).toBe(
+      'A is waiting for your answer in the User Panel',
+    );
+    expect(
+      describeListenEvent('stopping', { running: 1, waitingForOwner: 2 }),
+    ).toContain('Releasing 2 job(s) that wait for your answer');
   });
 });
 

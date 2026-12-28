@@ -3,7 +3,7 @@ name: grow-brainstorm-specification
 description: 'Build or deepen a Grow Codes project specification with the user. Call grow_review_specification before planning or starting steps; when the level is empty or thin, interview the user one topic at a time with options and examples, summarise and confirm, write the confirmed answers with grow_update_specification and grow_create_feature, then review again. Never invent facts the user did not confirm.'
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-brainstorm-specification.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-brainstorm-specification.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Brainstorm the project specification
 
@@ -18,8 +18,9 @@ throughout.
   their idea.
 - When `grow_project_status` shows an early project, or a step's output looks generic because the
   specification is short.
-- Not inside a claimed lease: a node's instructions define its task. Finish or release the lease
-  first.
+- In this chat, with the user who describes the project here, while no step runs.
+- Not inside a claimed job: its instructions define the task. A question that comes up there goes to the
+  owner through `grow_ask_owner`, never into this chat (the `grow-safety` rule).
 
 ## 1. Review
 

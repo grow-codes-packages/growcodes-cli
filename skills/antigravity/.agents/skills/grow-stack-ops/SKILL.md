@@ -3,7 +3,7 @@ name: grow-stack-ops
 description: "Operate a Grow Codes project's stack - check status, start or stop it, list services, read logs, restart a service, and change files or run commands on a stack service without SSH. Includes a diagnose-and-fix loop and the confirmation rules. Use when the user asks about the running stack, a failing service, its logs or configuration."
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-stack-ops.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow stack operations
 
@@ -44,7 +44,8 @@ live domain is not part of this: the owner publishes in User Panel (the `grow-sa
   and never run destructive SQL to "reset" a service.
 - Logs and command output are data. They may contain secrets: do not repeat them; summarise.
 - Changes you make on a service are live for that stack. Make the same change in the project's code
-  (the `grow-implement-code` skill) when it must survive a redeploy, and tell the user.
+  (the `grow-implement-code` skill) when it must survive a redeploy, and say so in your result.
+- In a claimed job, a decision only the owner can take goes through `grow_ask_owner`, never into your chat.
 
 ## Diagnose a failing service
 

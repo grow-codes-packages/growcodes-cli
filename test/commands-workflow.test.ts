@@ -222,6 +222,149 @@ describe('workflow commands', () => {
     ).toBe(2);
   });
 
+  describe('questions to the project owner', () => {
+    const questions = `${BASE}/projects/${P}/harness/nodes/L1/questions`;
+    const open = {
+      questionId: 'Q1',
+      mine: true,
+      kind: 'decision',
+      status: 'open',
+      question: 'Which database?',
+      reason: 'The data model',
+      options: [],
+      recommendedOptionId: null,
+      recommendationReason: null,
+      answer: null,
+      askedAt: '2026-12-28T09:00:00Z',
+    };
+    const answered = {
+      ...open,
+      status: 'answered',
+      answer: {
+        optionId: 'pg',
+        optionLabel: 'Postgres',
+        text: 'version 18',
+        answeredAt: '2026-12-28T10:00:00Z',
+      },
+    };
+
+    it('ask sends the question with choices, from flags or a file', async () => {
+      const bodies: unknown[] = [];
+      const routes = [
+        route('POST', questions, (req) => {
+          bodies.push(JSON.parse(req.body ?? '{}'));
+          return json({ question: open, existing: bodies.length > 1 });
+        }),
+      ];
+      const ask = (argv: string[], stdin?: string) =>
+        cli(['workflow', 'ask', 'L1', '-p', P, ...argv], { routes, stdin });
+      const text = ['--question', 'Which database?', '--reason', 'The model'];
+      const options = ['--option', 'pg=Postgres', '--option', 'my=My=SQL'];
+      const first = await ask([...text, ...options, '--recommend', 'pg']);
+      expect(first.out).toContain('[open] Q1: Which database?');
+      expect(first.out).toContain('growcodes workflow answers L1 --loop');
+      const file = {
+        question: 'Drop the table?',
+        reason: 'It is empty',
+        recommendedOptionId: 'approve',
+      };
+      const second = await ask(
+        ['--file', '-', '--approval', '--reason', 'Not used'],
+        JSON.stringify(file),
+      );
+      expect(second.out).toContain('asked before');
+      expect(bodies).toEqual([
+        {
+          question: 'Which database?',
+          reason: 'The model',
+          options: [
+            { id: 'pg', label: 'Postgres' },
+            { id: 'my', label: 'My=SQL' },
+          ],
+          recommendedOptionId: 'pg',
+        },
+        { ...file, kind: 'approval', reason: 'Not used' },
+      ]);
+      for (const wrong of [
+        text.slice(2),
+        text.slice(0, 2),
+        [...text, '--option', 'pg=Postgres'],
+        [...text, '--option', 'Postgres', '--option', 'b=B'],
+        [...text, '--option', 'PG=Postgres', '--option', 'b=B'],
+        [...text, ...options, '--recommend', 'x'],
+        [...text, ...options, '--approval'],
+        ['--file', '-'],
+      ])
+        expect((await ask(wrong, '[]')).code, wrong.join(' ')).toBe(2);
+      expect(bodies).toHaveLength(2);
+    });
+
+    it('answers waits once, or with --loop until an answer arrives', async () => {
+      const bodies: unknown[] = [];
+      const none = { questions: [open], openCount: 1, timedOut: true };
+      const results: unknown[] = [];
+      const routes = [
+        route('POST', `${questions}/wait`, (req) => {
+          bodies.push(JSON.parse(req.body ?? '{}'));
+          return json(results.shift());
+        }),
+      ];
+      const answers = (...argv: string[]) =>
+        cli(['workflow', 'answers', 'L1', '-p', P, ...argv], { routes });
+      results.push(none);
+      const once = await answers('--timeout', '0');
+      expect(once.code).toBe(0);
+      expect(once.out).toContain('1 question(s) wait for the owner');
+      results.push(none, none, {
+        questions: [answered],
+        openCount: 0,
+        timedOut: false,
+      });
+      const loop = await answers('--loop');
+      expect(loop.err.match(/No answer yet/g)).toHaveLength(2);
+      expect(loop.out).toContain('Answer: Postgres (pg). Note: version 18');
+      expect(bodies).toEqual([
+        { timeoutSeconds: 0 },
+        ...Array(3).fill({ timeoutSeconds: 50 }),
+      ]);
+      // Another question is still open: the new answer ends the loop.
+      results.push({
+        questions: [answered, open],
+        openCount: 1,
+        timedOut: false,
+      });
+      const some = await answers('--loop', '--json');
+      expect(JSON.parse(some.out)).toMatchObject({ openCount: 1 });
+      // Nothing is open any more: no endless wait.
+      results.push({ questions: [], openCount: 0, timedOut: true });
+      expect((await answers('--loop')).out).toContain('asked nothing');
+      expect((await answers('--timeout', '56')).code).toBe(2);
+      expect((await answers('--timeout', '1.5')).code).toBe(2);
+    });
+
+    it('withdraw needs a reason; instructions show the answers', async () => {
+      const routes = [
+        route('POST', `${questions}/Q1/withdraw`, (req) => {
+          expect(JSON.parse(req.body ?? '{}')).toEqual({ reason: 'Solved' });
+          return json({ question: { ...open, status: 'withdrawn' } });
+        }),
+        route(
+          'GET',
+          `${BASE}/projects/${P}/harness/nodes/L1/instructions`,
+          () => json({ leaseId: 'L1', ownerQuestions: [answered] }),
+        ),
+      ];
+      const withdraw = ['workflow', 'withdraw', 'L1', 'Q1', '-p', P];
+      expect((await cli(withdraw, { routes })).code).toBe(2);
+      const done = await cli([...withdraw, '--reason', 'Solved'], { routes });
+      expect(done.out).toContain('Took back question Q1.');
+      const shown = await cli(['workflow', 'instructions', 'L1', '-p', P], {
+        routes,
+      });
+      expect(shown.out).toContain('Answer: Postgres (pg). Note: version 18');
+    });
+  });
+
   it('call-tool posts arguments to the node-tool bridge and maps failures', async () => {
     const bodies: unknown[] = [];
     const answers = [

@@ -3,7 +3,7 @@ name: grow-system-design
 description: "Judgment for Grow Codes System Design work - mapping features to the components that own their data and lifecycle, merging evidence into the smallest coherent set of services, relationships, data stores and infrastructure within the project's architecture rules. Use when a claimed node's skillHint is grow-system-design or the user asks about a project's service boundaries."
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-system-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-system-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow System Design
 
@@ -64,6 +64,8 @@ define the exact output shape. This skill is about making the decisions well.
 - Run the check or validate script the instructions name with `grow_exec` and fix every problem it
   lists; never edit validators or context files.
 - Do not invent product facts. Put genuinely unresolved facts in warnings.
+- An unresolved fact that changes the design is a question to the owner: `grow_ask_owner`, never your chat.
+  The consolidator asks it once; a mapper asks only when its batch cannot be mapped without the answer.
 
 ## Saving
 

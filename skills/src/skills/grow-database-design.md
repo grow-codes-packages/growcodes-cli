@@ -63,6 +63,9 @@ files they name and `outputSchema` define the exact format. Read the current des
   summaries; never print a whole large file.
 - Write one table per file and let the workflow's assemble or validate script merge them; change big
   JSON files with short scripts, not by rewriting them.
+- Decide names, types and indexes yourself. In a claimed job, ask with `grow_ask_owner` (never in your
+  chat) when a choice changes what the product keeps or allows and neither the features nor the
+  specification decide it, for example how long personal data is kept.
 - Run the validator the instructions name until it reports no problems. Never edit the context or the
   scripts, never run SQL against a live database, never create migrations: the workflow publishes and
   deploys.

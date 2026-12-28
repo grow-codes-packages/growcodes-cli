@@ -575,6 +575,10 @@ describe('safety content', () => {
   it('still asks before deletes, a push, history rewrites, and stopping or failing a run', () => {
     const ask = section('Ask before destructive actions');
     assert.match(ask, /wait for a clear yes/);
+    assert.match(
+      ask,
+      /In a claimed job it comes from `grow_ask_owner` with `kind: "approval"`, never from your chat/,
+    );
     for (const text of [
       'grow_delete_file',
       'op: "push"',
@@ -588,13 +592,13 @@ describe('safety content', () => {
     assert.doesNotMatch(ask, /grow_service_restart|grow_stack_stop/);
     assert.match(
       section('Respect confirm flags'),
-      /every other tool \(`grow_delete_file`, `grow_stop_run`\), send it only after the user approved/,
+      /every other tool \(`grow_delete_file`, `grow_stop_run`\), send it only after that exact action \(same project, same target\) was approved as section 6 says/,
     );
     const agents = source.agentsSnippet.replace(/\s+/g, ' ');
     assert.match(agents, /restart, stop and start the development stack/);
     assert.match(
       agents,
-      /ask before you delete anything, and send `confirm: true` for a delete or a run stop only after the user approved it/,
+      /get an approval before you delete anything, and send `confirm: true` for a delete or a run stop only after it was approved \(in a claimed job by the owner through `grow_ask_owner`, in a direct chat by the user\)/,
     );
   });
 
@@ -789,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 54);
+    assert.equal(source.tools.tools.length, 57);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -969,7 +973,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-7, -3), NEW_TOOLS);
+    assert.deepEqual(names.slice(-10, -6), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);
@@ -1089,5 +1093,264 @@ describe('skills pack 1.5: grow-frontend-design', () => {
 
   it('never sends the browser review to User Panel', () => {
     assert.match(body, /never against User Panel or another Grow website/);
+  });
+});
+
+/** The strict rule of GRO-3384, as the safety skill and the Codex block state it. */
+const NEVER_ASK_IN_CHAT =
+  /While you work on a Grow step, never ask the project owner in your own chat/;
+
+/** Text that asks, or waits for a yes from, whoever reads the chat of the app. */
+const ASKS_IN_CHAT =
+  /\bask(s|ing)? (the (user|owner|project owner)|them|before|first|once|which|whether)\b|\b(tell|agree with|wait for|yes from|approval of) (the (user|owner)|them)\b|\buser('s)? (approval|approves|approved|agrees|agreed|confirms|yes)\b|\bshall we\b/i;
+
+/**
+ * Sentences that match {@link ASKS_IN_CHAT} and are right: no step runs then,
+ * or the sentence is about something else. Each entry must still be used.
+ */
+const CHAT_ALLOWED = [
+  {
+    skill: 'grow-prepare-harness',
+    reason: 'setup of this computer, before a job is claimed',
+  },
+  {
+    skill: 'grow-brainstorm-specification',
+    reason: 'interview about a project the user describes, no step runs',
+  },
+  {
+    skill: 'grow-safety',
+    text: 'never ask the project owner in your own chat',
+    reason: 'the rule itself',
+  },
+  {
+    skill: 'grow-safety',
+    text: 'Ask the user to do them in User Panel (during a claimed job this is a report',
+    reason: 'panel-only actions; says what holds during a job',
+  },
+  {
+    skill: 'grow-safety',
+    text: 'Ask before destructive actions',
+    reason: 'section title; its first lines say where the approval comes from',
+  },
+  {
+    skill: 'grow-safety',
+    text: 'ask the user to reconnect with that project',
+    reason: 'sign-in: the connection has no access',
+  },
+  {
+    skill: 'grow-safety',
+    text: 'stop and tell the user what to do; never retry around them',
+    reason: 'refused access: no Grow tool works',
+  },
+  {
+    skill: 'grow-project-basics',
+    text: 'ask the user to do panel-only actions',
+    reason: 'panel-only actions; the next sentence covers a claimed step',
+  },
+  {
+    skill: 'grow-project-basics',
+    text: 'What to tell the user',
+    reason: 'refused access: no Grow tool works',
+  },
+  {
+    skill: 'grow-project-basics',
+    text: 'Ask which one if several fit',
+    reason: 'choosing the project',
+  },
+  {
+    skill: 'grow-work-next-step',
+    text: 'Stop and tell the user if access is refused',
+    reason: 'refused access: no Grow tool works',
+  },
+  {
+    skill: 'grow-work-next-step',
+    text: 'Tell the user',
+    reason: 'a run at a human gate has no job; a report, not a question',
+  },
+  {
+    skill: 'grow-work-next-step',
+    text: 'A run waiting at a human gate produces no lease',
+    reason: 'a run at a human gate has no job; a report, not a question',
+  },
+  {
+    skill: 'grow-work-next-step',
+    text: 'Ask whether to keep listening',
+    reason: 'listening with no active run',
+  },
+  {
+    skill: 'grow-work-next-step',
+    text: 'agree with the user on the exact `executionId`',
+    reason: 'the user asks in the chat to stop a run',
+  },
+  {
+    skill: 'grow-implement-code',
+    text: 'for a direct user request, ask which service or sandbox',
+    reason: 'direct chat without a job',
+  },
+  {
+    skill: 'grow-frontend-design',
+    text: 'In a direct chat without a job, ask the user once',
+    reason: 'direct chat without a job',
+  },
+  {
+    skill: 'agents-snippet',
+    text: 'asks the user before installing or changing anything',
+    reason: 'setup of this computer, at the start of a session',
+  },
+  {
+    skill: 'agents-snippet',
+    text: 'never ask the project owner in your own chat',
+    reason: 'the rule itself',
+  },
+  {
+    skill: 'agents-snippet',
+    text: '(ask the user to do panel-only actions)',
+    reason: 'panel-only actions; the rule above it covers a claimed job',
+  },
+];
+
+/**
+ * Sentences (and table rows or list items) of a Markdown text, each on one line.
+ * @param {string} markdown - Source text.
+ * @returns {string[]} Sentences.
+ */
+function sentences(markdown) {
+  return markdown
+    .split(/\n\s*\n|\n(?=\s*(?:[-*|]|\d+\.)\s?)/)
+    .flatMap((block) =>
+      flat(block).split(/(?<=[.?!:]\)?(?:\*\*)?) (?=[A-Z`*(])/),
+    )
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Whether an allow-list entry covers a sentence of a skill.
+ * @param {{ skill: string, text?: string }} entry - Entry; without `text` it covers the whole skill.
+ * @param {string} skill - Skill name.
+ * @param {string} sentence - Sentence.
+ * @returns {boolean} True when covered.
+ */
+function isAllowed(entry, skill, sentence) {
+  return (
+    entry.skill === skill && (!entry.text || sentence.includes(entry.text))
+  );
+}
+
+describe('questions to the project owner (GRO-3384)', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+  const NEW_TOOLS = [
+    'grow_ask_owner',
+    'grow_get_owner_answers',
+    'grow_withdraw_owner_question',
+  ];
+
+  it('the three tools are appended to the snapshot, used by the skills, and the CLI has the commands', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    assert.deepEqual(names.slice(-3), NEW_TOOLS);
+    for (const name of NEW_TOOLS)
+      for (const file of ['grow-safety', 'grow-work-next-step'])
+        assert.ok(skill(file).body.includes(`\`${name}\``), `${file} ${name}`);
+    for (const sub of ['ask', 'answers', 'withdraw'])
+      assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
+  });
+
+  it('grow-safety states the rule before every other rule, in its description too', () => {
+    const { body, description } = skill('grow-safety');
+    const text = flat(body);
+    const at = text.search(NEVER_ASK_IN_CHAT);
+    assert.ok(at >= 0 && at < text.indexOf('## 1. '));
+    assert.match(description, /never ask the project owner in your own chat/);
+    for (const part of [
+      /Do not use your app's own question tool/,
+      /do not end your turn with a question/,
+      /do not write a question as your output/,
+      /finish everything that does not depend on the answer/,
+      /Never guess/,
+      /never submit without the answer/,
+      /counts for that one action of that job/,
+      /Never ask for passwords, keys or tokens/,
+      /A report is not a question/,
+    ])
+      assert.match(text, part);
+  });
+
+  it('every layout carries the rule', () => {
+    for (const path of [
+      'claude/skills/grow-safety/SKILL.md',
+      'codex/skills/grow-safety/SKILL.md',
+      'antigravity/.agents/rules/grow-safety.md',
+      'codex/AGENTS.md',
+    ])
+      assert.match(flat(readPack(path)), NEVER_ASK_IN_CHAT, path);
+  });
+
+  it('grow-work-next-step explains ask, go on, wait, answer and withdraw, before listening mode', () => {
+    const body = flat(skill('grow-work-next-step').body);
+    const order = [
+      '## Questions to the project owner',
+      '**Ask.** `grow_ask_owner`',
+      '**Go on** with everything',
+      '**Wait.** `grow_get_owner_answers`',
+      '**Use the answer.**',
+      '**Withdraw** a question',
+      '**Taking over a job:** read `ownerQuestions`',
+      '## Listening mode',
+    ].map((text) => body.indexOf(text));
+    assert.ok(
+      order.every((index) => index >= 0),
+      String(order),
+    );
+    assert.deepEqual(
+      [...order].sort((a, b) => a - b),
+      order,
+    );
+    assert.match(
+      body,
+      /A job that waits for the owner does not stop the others/,
+    );
+    assert.match(body, /If all jobs wait, keep waiting/);
+    assert.match(
+      body,
+      /ask with `grow_ask_owner` and `kind: "approval"` whether to give the job up.*After `approve`: `grow_fail_node`/,
+    );
+  });
+
+  it('no skill tells the app to ask in its chat during a claimed job', () => {
+    const texts = [
+      ...source.skills.map((entry) => [
+        entry.name,
+        `${entry.description}\n\n${entry.body}`,
+      ]),
+      ['agents-snippet', source.agentsSnippet],
+      ['plugin-readme', source.pluginReadme],
+    ];
+    const offenders = [];
+    const used = new Set();
+    for (const [name, text] of texts) {
+      for (const sentence of sentences(text)) {
+        if (!ASKS_IN_CHAT.test(sentence)) continue;
+        const entry = CHAT_ALLOWED.find((item) =>
+          isAllowed(item, name, sentence),
+        );
+        if (entry) used.add(entry);
+        else offenders.push(`${name}: ${sentence}`);
+      }
+    }
+    assert.deepEqual(offenders, []);
+    assert.deepEqual(
+      CHAT_ALLOWED.filter((entry) => !used.has(entry)),
+      [],
+      'unused allow-list entries',
+    );
+  });
+
+  it('the project interview stays in the chat, but never inside a claimed job', () => {
+    const body = flat(skill('grow-brainstorm-specification').body);
+    assert.match(body, /while no step runs/);
+    assert.match(
+      body,
+      /Not inside a claimed job: .* goes to the owner through `grow_ask_owner`/,
+    );
   });
 });

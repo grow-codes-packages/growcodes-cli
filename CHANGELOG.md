@@ -12,8 +12,26 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
   that it works (GRO-3353). Grow reads the picture from the sandbox or the stack service, or takes the
   current page of a stack browser session (`--browser-session <id>`), so no image data passes through the
   AI app. It needs a Grow release that has the matching tools.
+- `workflow ask`, `workflow answers` and `workflow withdraw`: ask the project owner about a claimed job
+  (GRO-3384). The question shows in the User Panel, the owner answers there, and the job goes on with the
+  answer. It needs a Grow release that has the questions.
 - Skills pack 1.9.0: the section "Prove a feature with a picture" and the tools `grow_attach_feature_image`,
   `grow_list_feature_images` and `grow_remove_feature_image`.
+- Skills pack 1.10.0: the rule for questions to the project owner and the tools `grow_ask_owner`,
+  `grow_get_owner_answers` and `grow_withdraw_owner_question` (GRO-3384).
+
+### Changed
+
+- Agents of `growcodes listen` ask the project owner in the User Panel, for decisions and approvals, and never
+  in their own chat (GRO-3384). The question tool of Claude Code is off for them, also with `--agent-args`.
+- A `growcodes listen` job that waits for the owner's answer is shown as such and takes no slot. When its agent
+  has ended, the listener keeps the job and starts an agent again with the answer. The first Ctrl+C releases
+  waiting jobs.
+
+### Fixed
+
+- `growcodes listen` no longer submits a question as the result of a job (GRO-3384). It starts the agent once
+  more so that it asks in the User Panel, and fails the job after a second time.
 
 ## [0.9.4] - 2026-12-28
 

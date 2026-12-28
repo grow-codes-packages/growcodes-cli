@@ -12,7 +12,9 @@ service ownership, roles, Stack Provision, database design, review and deploy, t
 steps are workflows; their AI Agent nodes can run on Grow's servers or in your harness
 (see {{skill:grow-work-next-step}}). The project owner reviews, approves gates and publishes in
 **User Panel**: you never open or drive User Panel yourself (no computer use or browser
-automation); ask the user to do panel-only actions. Always follow {{skill:grow-safety}}.
+automation); ask the user to do panel-only actions. While you work on a claimed step, questions and
+approvals go to the owner through `grow_ask_owner`, never into your chat. Always follow
+{{skill:grow-safety}}.
 
 ## Tool names
 
@@ -93,6 +95,7 @@ Read only what the task needs; lists can be large, so use filters and pagination
 | Thin or empty specification, describe the idea           | `grow-brainstorm-specification` |
 | Run workflow nodes in your harness (claim, work, submit) | `grow-work-next-step`           |
 | Listen for work started in User Panel, stop a run        | `grow-work-next-step`           |
+| Question or approval for the owner during a step         | `grow-work-next-step`           |
 | Run many waiting jobs at once (`growcodes listen`)       | `grow-prepare-harness`          |
 | System Design nodes, service boundaries                  | `grow-system-design`            |
 | Database schema design nodes                             | `grow-database-design`          |
