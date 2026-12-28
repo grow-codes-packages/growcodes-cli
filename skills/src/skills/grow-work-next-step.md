@@ -65,6 +65,7 @@ work, and submit an output that the server validates exactly like its own agents
    - Pass `workspace.sandboxId`, when set, as `sandboxId` on every workspace tool call (the node's
      files are in that run sandbox). Only when it is `null` and the target is `sandbox`, call
      `grow_sandbox_ensure` first.
+   - About a feature (build, fix, test, check, document): read `grow_get_feature_context` first.
    - Read: `grow_list_dir`, `grow_read_file`, `grow_search`.
    - Write: `grow_write_file` (new or fully rewritten files), `grow_update_file` (exact text edits).
    - Run: `grow_exec` (validators, scripts, tests; inspect `exitCode`, not only the call result),
@@ -84,6 +85,9 @@ work, and submit an output that the server validates exactly like its own agents
      copied from `inputs` or earlier results). On `ok: false`, fix the arguments from `error`.
    - Node tools work only while you hold the lease. Never save node data any other way (no direct
      API writes, no scripts that call Grow). Persist only when the instructions say so.
+   - Worked on a feature? Before you submit, attach pictures of each important screen or state, bring its
+     memory up to date and add a comment ({{skill:grow-implement-code}}, sections 5 and 6), with your
+     `leaseId`. Only what the instructions allow you to change.
 9. **Submit.** `grow_submit_node_output` with `output` (an object matching `outputSchema`, or text
    when it is `null`) (`growcodes workflow submit <leaseId> --file output.json`).
    - Submit after the saves: the output often carries what the node tools returned.
@@ -225,6 +229,7 @@ over).
 | `node_output_invalid`      | Output rejected            | Fix the listed paths, resubmit                                              |
 | `path_outside_workspace`   | Path outside root          | Use a path under `rootPath`                                                 |
 | `confirmation_required`    | Needs `confirm: true`      | Restart or stop of the stack: send it. Else get an approval (`grow-safety`) |
+| `feature_memory_conflict`  | Memory changed meanwhile   | Read the context again, merge, save with its version                        |
 | `harness_session_limit`    | Plan session limit         | Close another session                                                       |
 | `owner_answer_pending`     | A question is open         | Wait for the answer or withdraw it, then submit                             |
 | `owner_question_not_found` | Not a question of this job | Read this job's questions with `grow_get_owner_answers`                     |

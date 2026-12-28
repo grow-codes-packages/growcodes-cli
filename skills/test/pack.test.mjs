@@ -793,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 57);
+    assert.equal(source.tools.tools.length, 62);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -949,7 +949,7 @@ describe('pictures that prove a feature (GRO-3353)', () => {
 
   it('grow-implement-code shows how to attach one, without image data', () => {
     const { body } = skill('grow-implement-code');
-    assert.match(body, /## 5\. Prove a feature with a picture/);
+    assert.match(body, /## 5\. Prove a feature with pictures/);
     for (const text of [
       '`grow_attach_feature_image`',
       '`grow_list_feature_images`',
@@ -959,6 +959,51 @@ describe('pictures that prove a feature (GRO-3353)', () => {
     ])
       assert.ok(body.includes(text), text);
     assert.ok(source.tools.cli.features.includes('attach'));
+  });
+});
+
+describe('memory, comments and pictures of a feature (GRO-3412)', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+  const NEW_TOOLS = [
+    'grow_view_feature_image',
+    'grow_get_feature_context',
+    'grow_update_feature_memory',
+    'grow_list_feature_comments',
+    'grow_add_feature_comment',
+  ];
+
+  it('the five tools are in the snapshot and used, and the CLI has the commands', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    assert.deepEqual(names.slice(-8, -3), NEW_TOOLS);
+    const all = source.skills.map((entry) => entry.body).join('\n');
+    for (const name of NEW_TOOLS)
+      assert.ok(all.includes(`\`${name}\``), `${name} is used`);
+    for (const sub of ['context', 'memory', 'comments', 'comment', 'image'])
+      assert.ok(source.tools.cli.features.includes(sub), `features ${sub}`);
+  });
+
+  it('agents read the notes first, attach several pictures and leave notes', () => {
+    const code = flat(skill('grow-implement-code').body);
+    const read = code.indexOf('`grow_get_feature_context` first');
+    const prove = code.indexOf('## 5. Prove a feature with pictures');
+    const notes = code.indexOf('## 6. Leave notes on the feature');
+    const report = code.indexOf('## 7. Save and report');
+    assert.ok(read >= 0 && prove > read && notes > prove && report > notes);
+    assert.match(code, /each important screen or state/);
+    assert.match(code, /\*\*one call per picture\*\*/);
+    assert.match(code, /at most 60 files per feature/);
+    assert.match(code, /`feature_memory_conflict`: nothing was saved/);
+    assert.match(code, /No passwords, keys, tokens or customer data/);
+    const loop = skill('grow-work-next-step').body;
+    for (const text of [
+      '`grow_get_feature_context`',
+      '`feature_memory_conflict`',
+    ])
+      assert.ok(loop.includes(text), text);
+    assert.match(
+      flat(skill('grow-safety').body),
+      /features with their memory, comments and pictures/,
+    );
   });
 });
 
@@ -973,7 +1018,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-10, -6), NEW_TOOLS);
+    assert.deepEqual(names.slice(-15, -11), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);

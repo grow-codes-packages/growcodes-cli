@@ -75,6 +75,15 @@ export const WORKSPACE_FILE_MAX_BYTES = 2 * 1024 * 1024;
 /** Logo upload limit enforced by the Platform API (bytes). */
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 
+/** Longest memory of a feature (characters). */
+export const FEATURE_MEMORY_MAX_LENGTH = 20_000;
+
+/** Longest comment on a feature (characters). */
+export const FEATURE_COMMENT_MAX_LENGTH = 10_000;
+
+/** Most comments of one page. */
+export const FEATURE_COMMENT_PAGE_MAX = 100;
+
 /** Maximum exec timeout accepted by the Platform API (seconds). */
 export const EXEC_TIMEOUT_MAX_SECONDS = 600;
 
