@@ -6,6 +6,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-28
+
 ### Fixed
 
 - `workflow call-tool` and `workspace|stack-vm exec` with a `--timeout` above 120 s get their real answer
@@ -21,7 +23,6 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 - A write or command without an answer fails with the code `no_answer` (before: `network_error`, or the
   HTML page of the proxy). The text says that the call may still run and to check its effect before it is
   repeated.
-
 
 ## [0.9.2] - 2026-12-27
 
