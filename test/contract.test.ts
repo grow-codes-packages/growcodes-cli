@@ -74,11 +74,11 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.SpecificationReview>().toEqualTypeOf<contract.SpecificationReview>();
   });
 
-  it('lists the 51 public MCP tools: grow_prepare_harness first, the batch and sub-task tools last', () => {
-    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(51);
-    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(51);
+  it('lists the 54 public MCP tools: grow_prepare_harness first, the batch, sub-task and picture tools last', () => {
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(54);
+    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(54);
     expect(contract.HARNESS_MCP_TOOL_NAMES[0]).toBe('grow_prepare_harness');
-    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-8)).toEqual([
+    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-11)).toEqual([
       'grow_list_runs',
       'grow_stop_run',
       'grow_wait_for_work',
@@ -87,6 +87,9 @@ describe('wire types mirror the vendored harness contract', () => {
       'grow_heartbeat_nodes',
       'grow_create_subtasks',
       'grow_list_subtasks',
+      'grow_attach_feature_image',
+      'grow_list_feature_images',
+      'grow_remove_feature_image',
     ]);
   });
 

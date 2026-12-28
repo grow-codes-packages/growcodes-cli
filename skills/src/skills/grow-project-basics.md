@@ -66,6 +66,8 @@ Read only what the task needs; lists can be large, so use filters and pagination
 - `grow_create_feature`, `grow_update_feature` (`growcodes features create`, `growcodes features update`): features are page capabilities with testable specs.
   Each spec states a trigger or condition and an observable result. Never invent limits, prices or
   numbers the specification does not give; write them as configurable instead.
+- `grow_attach_feature_image` (`growcodes features attach`): attach the picture that proves a feature
+  works before you set it to `done` (see {{skill:grow-implement-code}}).
 - `grow_update_logo` (`growcodes logo set <file>`): PNG, SVG or WebP, base64, at most 2 MB.
 - Before planning or starting steps, call `grow_review_specification`; when its `level` is `empty`
   or `thin`, brainstorm with the user first ({{skill:grow-brainstorm-specification}}).
