@@ -174,7 +174,7 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 | Area              | Commands                                                                                                                                                    |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                                                   |
-| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update]`, `plan <entity>`, `logo set <file>`                                         |
+| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update\|attach]`, `plan <entity>`, `logo set <file>`                                 |
 | Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                                         |
 | Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                           |
 | Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                          |

@@ -61,6 +61,7 @@ describe('command registry', () => {
       'features',
       'features create',
       'features update',
+      'features attach',
       'plan',
       'logo set',
       'stack start',

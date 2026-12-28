@@ -6,6 +6,15 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Added
+
+- `features attach <featureId> --path <file> [--service <name>]` attaches a picture to a feature as proof
+  that it works (GRO-3353). Grow reads the picture from the sandbox or the stack service, or takes the
+  current page of a stack browser session (`--browser-session <id>`), so no image data passes through the
+  AI app. It needs a Grow release that has the matching tools.
+- Skills pack 1.9.0: the section "Prove a feature with a picture" and the tools `grow_attach_feature_image`,
+  `grow_list_feature_images` and `grow_remove_feature_image`.
+
 ## [0.9.3] - 2026-12-28
 
 ### Fixed

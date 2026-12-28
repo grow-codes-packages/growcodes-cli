@@ -1,6 +1,6 @@
 {
   "$comment": "Snapshot of the public Grow MCP surface and the growcodes CLI commands that the skills may reference. cli maps a command to its subcommands: [] = no subcommands (positional arguments allowed), \"\" in the list = the bare command is valid too. schemaVersion must equal ../VERSION: the pack is released with the same version as the MCP tool schemas.",
-  "schemaVersion": "1.8.0",
+  "schemaVersion": "1.9.0",
   "tools": [
     {
       "name": "grow_prepare_harness",
@@ -209,6 +209,18 @@
     {
       "name": "grow_list_subtasks",
       "group": "leases"
+    },
+    {
+      "name": "grow_attach_feature_image",
+      "group": "project"
+    },
+    {
+      "name": "grow_list_feature_images",
+      "group": "project"
+    },
+    {
+      "name": "grow_remove_feature_image",
+      "group": "project"
     }
   ],
   "prompts": [
@@ -230,7 +242,7 @@
     "projects": [],
     "status": [],
     "spec": ["get", "set", "review"],
-    "features": ["", "get", "create", "update"],
+    "features": ["", "get", "create", "update", "attach"],
     "plan": [],
     "logo": ["set"],
     "stack": ["start", "stop", "status"],

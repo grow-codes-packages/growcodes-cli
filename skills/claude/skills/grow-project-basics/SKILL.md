@@ -3,7 +3,7 @@ name: grow-project-basics
 description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.8.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
@@ -67,6 +67,8 @@ Read only what the task needs; lists can be large, so use filters and pagination
 - `grow_create_feature`, `grow_update_feature` (`growcodes features create`, `growcodes features update`): features are page capabilities with testable specs.
   Each spec states a trigger or condition and an observable result. Never invent limits, prices or
   numbers the specification does not give; write them as configurable instead.
+- `grow_attach_feature_image` (`growcodes features attach`): attach the picture that proves a feature
+  works before you set it to `done` (see the `grow-implement-code` skill).
 - `grow_update_logo` (`growcodes logo set <file>`): PNG, SVG or WebP, base64, at most 2 MB.
 - Before planning or starting steps, call `grow_review_specification`; when its `level` is `empty`
   or `thin`, brainstorm with the user first (the `grow-brainstorm-specification` skill).

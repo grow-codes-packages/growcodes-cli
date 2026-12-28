@@ -48,6 +48,10 @@
       "path": "/projects/{projectId}/features/{featureId}"
     },
     {
+      "method": "POST",
+      "path": "/projects/{projectId}/features/{featureId}/images"
+    },
+    {
       "method": "GET",
       "path": "/projects/{projectId}/plan/{entity}"
     },
@@ -232,6 +236,10 @@
     {
       "method": "GET",
       "path": "/projects/{projectId}/harness/nodes/{leaseId}/subtasks"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/features/{featureId}/images"
     }
   ]
 }

@@ -789,7 +789,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 51);
+    assert.equal(source.tools.tools.length, 54);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -940,6 +940,24 @@ describe('harness v1.3: runs, listening, specification review', () => {
   });
 });
 
+describe('pictures that prove a feature (GRO-3353)', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+
+  it('grow-implement-code shows how to attach one, without image data', () => {
+    const { body } = skill('grow-implement-code');
+    assert.match(body, /## 5\. Prove a feature with a picture/);
+    for (const text of [
+      '`grow_attach_feature_image`',
+      '`grow_list_feature_images`',
+      '`grow_remove_feature_image`',
+      'growcodes features attach',
+      'never paste image data',
+    ])
+      assert.ok(body.includes(text), text);
+    assert.ok(source.tools.cli.features.includes('attach'));
+  });
+});
+
 describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes listen', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
   const NEW_TOOLS = [
@@ -951,7 +969,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-4), NEW_TOOLS);
+    assert.deepEqual(names.slice(-7, -3), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);
