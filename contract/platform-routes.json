@@ -198,6 +198,18 @@
     {
       "method": "GET",
       "path": "/projects/{projectId}/harness/nodes/{leaseId}/subtasks"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions/wait"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions/{questionId}/withdraw"
     }
   ],
   "pendingRoutes": [
@@ -240,6 +252,18 @@
     {
       "method": "POST",
       "path": "/projects/{projectId}/features/{featureId}/images"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions/wait"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions/{questionId}/withdraw"
     }
   ]
 }

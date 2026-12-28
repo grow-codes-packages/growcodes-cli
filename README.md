@@ -171,16 +171,16 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 
 ## Commands
 
-| Area              | Commands                                                                                                                                                    |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                                                   |
-| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update\|attach]`, `plan <entity>`, `logo set <file>`                                 |
-| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                                         |
-| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                           |
-| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                          |
-| Workflows         | `listen`, `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool\|subtasks` |
-| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                                                   |
-| Maintenance       | `doctor`, `update`                                                                                                                                          |
+| Area              | Commands                                                                                                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                                                                           |
+| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update\|attach]`, `plan <entity>`, `logo set <file>`                                                         |
+| Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                                                                 |
+| Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                                                   |
+| Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                                                  |
+| Workflows         | `listen`, `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool\|subtasks\|ask\|answers\|withdraw` |
+| Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                                                                           |
+| Maintenance       | `doctor`, `update`                                                                                                                                                                  |
 
 When a claimed workflow step needs a stopped development stack, Grow starts it automatically.
 The connected app needs the `stack:lifecycle` scope and the user needs permission to start the
@@ -258,26 +258,34 @@ How it works:
   - A custom agent gets `low`, `medium`, `high`, `xhigh` or `max` in `GROW_REQUESTED_EFFORT` (not set
     when there is no choice).
   - The `started` event shows `effort` (what was passed) and `requestedEffort` (what was asked for).
-- Ctrl+C stops claiming, releases jobs that have not started and lets running agents finish; Ctrl+C
-  again stops the agents and releases their jobs. User Panel shows the CLI as listening.
+- Questions: an agent that needs a decision or an approval asks you in the User Panel, never in its own
+  chat. The status line then shows "waiting for your answer in the User Panel". Such a job takes no slot,
+  so other jobs start (at most as many waiting jobs outside the slots as `--concurrency`). When its agent
+  has ended, the listener keeps the job and starts an agent again with your answer. An agent that ends
+  with a question in its own chat is started once more to ask properly; after a second time the job
+  fails. The question is never submitted as the result.
+- Ctrl+C stops claiming, releases jobs that have not started or wait for your answer, and lets running
+  agents finish; Ctrl+C again stops the agents and releases their jobs. A question of a released job stays
+  in the User Panel, and whoever takes the job next gets the answer. User Panel shows the CLI as listening.
 
 Every job is a full agent run on your machine and your AI subscription: start with a small
 `--concurrency`.
 
-Permissions: nobody is there to answer prompts, so each agent runs without prompts but confined to
-the Grow tools and its job folder:
+Permissions: nobody sits at the agent to answer its prompts, so each agent runs without prompts but
+confined to the Grow tools and its job folder. Approvals of the project go to the User Panel:
 
 - Codex: `-s workspace-write` (commands write only in the job folder), `-c approval_policy='never'`
   (a refused action goes back to the model), the job folder trusted for this run only, and the Grow
   server's tools approved (`mcp_servers.grow.default_tools_approval_mode='approve'`).
 - Claude Code: `--allowedTools mcp__grow__* Read(./**) Edit(./**) Write(./**)` and
-  `--permission-mode dontAsk` (anything else is denied without a prompt).
+  `--permission-mode dontAsk` (anything else is denied without a prompt). Its own question tool is
+  always off (`--disallowedTools AskUserQuestion`), also with `--agent-args`.
 - `--agent-args "<flags>"` replaces these permission flags (for example
   `--agent-args "-s read-only -c approval_policy='never'"`); keep the Grow tools allowed.
 
 The agents may restart, stop and start the project's development stack and install packages in it
-without asking when a job needs it; a sub-task leaves stopping the stack to its parent job. They never
-delete data or volumes and never publish.
+without asking when a job needs it; a sub-task leaves stopping the stack to its parent job. They delete
+data or volumes only after you approved it in the User Panel, and never publish.
 
 Swarm sub-tasks get priority: leases that are not sub-tasks use at most
 `concurrency - ceil(concurrency / 4)` slots, so a parent waiting on its own sub-tasks always leaves
@@ -289,6 +297,23 @@ up: `growcodes workflow subtasks create <leaseId> --file subtasks.json` and
 `growcodes workflow subtasks list <leaseId>` (the agents use the MCP tools `grow_create_subtasks`
 and `grow_list_subtasks`). Give a sub-task an `agentRole` when the instructions name a role for its
 worker (for example `project-build-developer`), so Grow can ask for that role's effort.
+
+### Ask the project owner
+
+While you work on a claimed job, ask the project owner in the User Panel instead of your own chat:
+
+```sh
+growcodes workflow ask <leaseId> --question "Which database?" --reason "The data model depends on it" \
+  --option "pg=PostgreSQL" --option "mysql=MySQL" --recommend pg
+growcodes workflow ask <leaseId> --approval --question "Delete the old table?" --reason "It is not used"
+growcodes workflow answers <leaseId> --loop      # waits until an answer arrives, keeps the job alive
+growcodes workflow withdraw <leaseId> <questionId> --reason "Not needed any more"
+```
+
+Give no choice or 2 to 6; the owner can always answer in their own words. `--file question.json` takes the
+same as JSON, with descriptions of the choices. `workflow answers` waits up to 50 s (`--timeout 0-55`; 0 does
+not wait). A job with an open question cannot be submitted (`owner_answer_pending`). Never ask for passwords,
+keys or tokens. These commands need a Grow release that has the questions.
 
 ### Runs, listening for work and the specification review
 

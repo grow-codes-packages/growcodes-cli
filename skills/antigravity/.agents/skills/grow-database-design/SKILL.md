@@ -3,7 +3,7 @@ name: grow-database-design
 description: "Judgment for Grow Codes database schema design - one schema per owning service, naming, standard columns, PostgreSQL types, foreign keys and cross-service references, indexes, feature coverage and integration tables, built from small files and checked with the node's validator. Use when a claimed node's skillHint is grow-database-design or the user asks about a project's database schema."
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-database-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-database-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow database design
 
@@ -64,6 +64,9 @@ files they name and `outputSchema` define the exact format. Read the current des
   summaries; never print a whole large file.
 - Write one table per file and let the workflow's assemble or validate script merge them; change big
   JSON files with short scripts, not by rewriting them.
+- Decide names, types and indexes yourself. In a claimed job, ask with `grow_ask_owner` (never in your
+  chat) when a choice changes what the product keeps or allows and neither the features nor the
+  specification decide it, for example how long personal data is kept.
 - Run the validator the instructions name until it reports no problems. Never edit the context or the
   scripts, never run SQL against a live database, never create migrations: the workflow publishes and
   deploys.

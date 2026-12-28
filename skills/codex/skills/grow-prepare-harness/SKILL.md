@@ -3,7 +3,7 @@ name: grow-prepare-harness
 description: "Prepare this app for Grow Codes at the start of a session. Call grow_prepare_harness once, report the OS, Node.js and growcodes CLI versions, then follow its steps - ask before installing or updating the CLI or changing the app's config, install it for the OS, run growcodes setup, restart and verify. Explains growcodes listen for running up to 20 Grow jobs at once. If the user says no, continue with the MCP tools and the grow://skills resources."
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-prepare-harness.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Prepare this harness for Grow Codes
 
@@ -62,6 +62,8 @@ Use the `environment` the tool returns (`apiUrl`, `mcpUrl`): it is the Grow envi
 connected to. Never replace it with another host.
 
 ## 3. Ask the user
+
+Setup of this computer is a matter for this chat. Do it before you claim a job.
 
 Say what you will run, where it installs, and why. For example: "Grow Codes works best with its
 command-line tool, growcodes. It installs the Grow skills into this app and keeps them up to date.

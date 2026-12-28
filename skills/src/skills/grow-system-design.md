@@ -63,6 +63,8 @@ define the exact output shape. This skill is about making the decisions well.
 - Run the check or validate script the instructions name with `grow_exec` and fix every problem it
   lists; never edit validators or context files.
 - Do not invent product facts. Put genuinely unresolved facts in warnings.
+- An unresolved fact that changes the design is a question to the owner: `grow_ask_owner`, never your chat.
+  The consolidator asks it once; a mapper asks only when its batch cannot be mapped without the answer.
 
 ## Saving
 

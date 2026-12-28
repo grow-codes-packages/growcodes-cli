@@ -4,6 +4,10 @@
  * batch, starts one local agent per lease, keeps every running lease alive with
  * one batch heartbeat, stops agents whose lease was lost, and fails leases
  * whose agent exited without submitting.
+ *
+ * A job with an open question to the project owner takes no slot. When its
+ * agent ended, the listener keeps the lease and starts an agent again with the
+ * answer. A question an agent wrote in its own chat is never submitted.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +15,7 @@ import { CliError, errorFacts } from '../errors.js';
 import type { RequestOptions } from '../http.js';
 import { redactSecrets } from '../redact.js';
 import {
+  HARNESS_ERROR_CODES,
   HARNESS_MAX_PARALLEL_LEASES,
   type HarnessClaimBatchRequest,
   type HarnessClaimBatchResult,
@@ -19,9 +24,11 @@ import {
   type HarnessHeartbeatBatchResult,
   type HarnessNodeInstructions,
   type HarnessNodeLease,
+  type HarnessOwnerQuestion,
   type HarnessStreamLeaseEvent,
   type HarnessStreamRunEvent,
   type HarnessSubmitResult,
+  type HarnessWaitForAnswersResult,
   type HarnessWaitForWorkResult,
 } from '../wire-types.js';
 import {
@@ -34,10 +41,20 @@ import {
   type McpLaunch,
 } from './agents.js';
 import type { EffortLevel } from './effort.js';
+import { endsWithQuestion, type AgentFollowUp } from './owner-questions.js';
 import type { HarnessStreamHandlers } from './sse.js';
 
 /** Longest fail reason the Platform accepts is 2,000 characters; stay below. */
 export const FAIL_REASON_MAX_CHARS = 1900;
+
+/**
+ * Most jobs that wait for the owner and take no slot. Their agents may still
+ * run, so more of them count as busy again.
+ */
+export const MAX_WAITING_OUTSIDE_SLOTS = 20;
+
+/** How often an agent of one job is started again with the owner's answers. */
+export const MAX_ANSWER_RESTARTS = 10;
 
 /** Minimal API surface the scheduler uses (the CLI's ApiClient). */
 export interface ListenApi {
@@ -79,6 +96,8 @@ export interface ListenerState {
   busy: number;
   capacity: number;
   waiting: number;
+  /** Jobs with an open question to the project owner. */
+  waitingForOwner: number;
   accepted: number;
   failed: number;
   lost: number;
@@ -128,6 +147,8 @@ export interface ListenerTiming {
   tickMs: number;
   /** Lease heartbeat interval when the claim did not say (default 60 s). */
   heartbeatMs: number;
+  /** Lease heartbeat interval while a job waits for the owner (default 15 s). */
+  ownerPollMs: number;
   /** Session heartbeat interval (default 30 s). */
   sessionHeartbeatMs: number;
   /** Debounce before claiming after events (default 25 ms). */
@@ -145,6 +166,7 @@ export interface ListenerTiming {
 const DEFAULT_TIMING: ListenerTiming = {
   tickMs: 1000,
   heartbeatMs: 60_000,
+  ownerPollMs: 15_000,
   sessionHeartbeatMs: 30_000,
   claimDebounceMs: 25,
   claimRetryMs: 5000,
@@ -181,13 +203,36 @@ interface Job {
   lease: HarnessNodeLease;
   projectId: string;
   heartbeatMs: number;
-  state: 'starting' | 'running';
+  /** `parked`: the agent ended and the job waits for the owner's answer. */
+  state: 'starting' | 'running' | 'parked';
   proc: AgentProcess | null;
   /** Set when the lease closed or was lost while the agent ran. */
   closed: 'accepted' | 'lost' | null;
-  /** The user stopped the listener hard (second Ctrl+C). */
+  /** The user stopped the listener: release the lease when the agent ended. */
   killedByUser: boolean;
   dir: string | null;
+  /** The job has an open question to the project owner. */
+  waiting: boolean;
+  /** When `waiting` changed last (an older heartbeat answer is ignored). */
+  waitingChangedAt: number;
+  /** Checks a parked job again. */
+  wake: (() => void) | null;
+  /** Answered questions an agent of this job got in its prompt. */
+  toldAnswers: Set<string>;
+  /** Restarts with answers of the owner. */
+  answerRestarts: number;
+  /** An agent was already corrected for a question in its own chat. */
+  corrected: boolean;
+  /** Size of agent.log when the current agent started. */
+  logStart: number;
+}
+
+/** What the Platform says about the questions of a job. */
+interface OwnerAnswers {
+  /** False: an older server without questions. */
+  supported: boolean;
+  questions: HarnessOwnerQuestion[];
+  openCount: number;
 }
 
 /** Summary returned by {@link Listener.run}. */
@@ -249,16 +294,30 @@ export class Listener {
   /** Free agent slots. */
   free(): number {
     if (this.stopping || this.claimingDone) return 0;
-    return Math.max(0, this.options.concurrency - this.jobs.size);
+    return Math.max(0, this.options.concurrency - this.slotJobs().length);
+  }
+
+  /** Jobs that take a slot: all but a bounded number that wait for the owner. */
+  private slotJobs(): Job[] {
+    let outside = Math.min(this.options.concurrency, MAX_WAITING_OUTSIDE_SLOTS);
+    return [...this.jobs.values()].filter(
+      (job) => !job.waiting || outside-- <= 0,
+    );
+  }
+
+  /** Jobs with an open question to the project owner. */
+  private waitingJobs(): Job[] {
+    return [...this.jobs.values()].filter((job) => job.waiting);
   }
 
   /** Current counters. */
   state(): ListenerState {
     return {
       mode: this.stopping ? 'stopping' : this.mode,
-      busy: this.jobs.size,
+      busy: this.slotJobs().length,
       capacity: this.options.concurrency,
       waiting: this.pending.size,
+      waitingForOwner: this.waitingJobs().length,
       accepted: this.summary.accepted,
       failed: this.summary.failed,
       lost: this.summary.lost,
@@ -306,8 +365,8 @@ export class Listener {
 
   /**
    * Stops the listener. First call: stop claiming, release leases whose agent
-   * has not started, let running agents finish. Second call: stop the agents
-   * too and release their leases.
+   * has not started or that wait for the owner, let running agents finish.
+   * Second call: stop the agents too and release their leases.
    */
   stop(): void {
     if (this.stopping) {
@@ -323,10 +382,17 @@ export class Listener {
     this.stopping = true;
     this.streamAbort.abort();
     this.lifetime.abort();
+    const waiting = this.waitingJobs();
     this.options.reporter.event('stopping', {
-      running: this.jobs.size,
+      running: this.jobs.size - waiting.length,
+      ...(waiting.length ? { waitingForOwner: waiting.length } : {}),
     });
     this.status();
+    for (const job of waiting)
+      if (job.state === 'parked') this.releaseWaiting(job);
+    // A running agent may have its answer by now: ask before it is stopped.
+    this.nextHeartbeatAt = 0;
+    void this.tick();
     this.checkDone();
   }
 
@@ -471,6 +537,43 @@ export class Listener {
       });
       job.proc?.kill(this.timing.killGraceMs);
     }
+    job.wake?.();
+  }
+
+  /**
+   * Notes whether a job waits for the owner; a waiting job frees its slot.
+   *
+   * @param job - Job.
+   * @param waiting - Whether it has an open question.
+   */
+  private setWaiting(job: Job, waiting: boolean): void {
+    if (job.waiting === waiting) return;
+    job.waiting = waiting;
+    job.waitingChangedAt = Date.now();
+    this.options.reporter.event(
+      waiting ? 'waiting_for_owner' : 'waiting_for_owner_ended',
+      { leaseId: job.lease.leaseId, projectId: job.projectId },
+    );
+    this.status();
+    void this.sessionHeartbeat();
+    if (!waiting) return;
+    this.nextHeartbeatAt = Math.min(
+      this.nextHeartbeatAt,
+      Date.now() + this.timing.ownerPollMs,
+    );
+    this.scheduleClaim();
+  }
+
+  /**
+   * Gives up a waiting job when the listener stops: whoever takes it next gets
+   * the question and its answer.
+   *
+   * @param job - Job with an open question.
+   */
+  private releaseWaiting(job: Job): void {
+    job.killedByUser = true;
+    job.proc?.kill(this.timing.killGraceMs);
+    job.wake?.();
   }
 
   /** Claims soon (coalesces bursts of events). */
@@ -490,9 +593,9 @@ export class Listener {
     return this.claiming;
   }
 
-  /** Running jobs that are not swarm sub-tasks. */
+  /** Jobs in a slot that are not swarm sub-tasks. */
   private runningRegular(): number {
-    return [...this.jobs.values()].filter((j) => !j.lease.parentLeaseId).length;
+    return this.slotJobs().filter((j) => !j.lease.parentLeaseId).length;
   }
 
   /** Slots a regular (non sub-task) lease may still take. */
@@ -644,6 +747,13 @@ export class Listener {
       closed: null,
       killedByUser: false,
       dir: null,
+      waiting: false,
+      waitingChangedAt: 0,
+      wake: null,
+      toldAnswers: new Set(),
+      answerRestarts: 0,
+      corrected: false,
+      logStart: 0,
     };
     this.jobs.set(lease.leaseId, job);
     this.summary.claimed += 1;
@@ -662,7 +772,7 @@ export class Listener {
   }
 
   /**
-   * Writes the job files and starts the agent.
+   * Runs the agent of a job, again when the job goes on after its agent ended.
    *
    * @param job - Job.
    */
@@ -670,59 +780,10 @@ export class Listener {
     const { lease } = job;
     let outcome: JobOutcome;
     try {
-      const instructions = await this.options.api
-        .request<HarnessNodeInstructions>(
-          'GET',
-          nodesPath(
-            job.projectId,
-            `${encodeURIComponent(lease.leaseId)}/instructions`,
-          ),
-        )
-        .catch(() => null);
-      const files = await writeJobFiles(
-        this.options.workdir,
-        lease,
-        instructions,
-        this.options.mcp,
-      );
-      job.dir = files.dir;
-      if (this.stopping || job.closed) {
-        outcome =
-          job.closed === 'accepted' ? 'accepted' : await this.release(job);
-        return this.finishJob(job, outcome);
-      }
-      const plan = buildAgentPlan(this.options.agent, {
-        dir: files.dir,
-        prompt: files.prompt,
-        mcp: this.options.mcp,
-        mcpConfigFile: files.mcpConfigFile,
-        exec: this.options.exec,
-        model: this.options.model,
-        agentArgs: this.options.agentArgs,
-        requestedEffort: instructions?.requestedEffort,
-        effortLevels: this.options.effortLevels,
-        env: {
-          ...this.options.childEnv,
-          ...(this.options.mcp.env ?? {}),
-          GROW_LEASE_ID: lease.leaseId,
-          GROW_PROJECT_ID: job.projectId,
-          GROW_API_URL: this.options.apiUrl,
-          GROW_MCP_URL: this.options.mcpUrl,
-        },
-      });
-      job.proc = this.options.spawner.spawn(plan, files.logFile);
-      job.state = 'running';
-      this.options.reporter.event('started', {
-        leaseId: lease.leaseId,
-        agent: this.options.agent,
-        pid: job.proc.pid ?? null,
-        dir: files.dir,
-        effort: plan.effort,
-        requestedEffort: plan.requestedEffort,
-      });
-      this.status();
-      const exit = await job.proc.exited;
-      outcome = await this.afterExit(job, exit);
+      let next: JobOutcome | AgentFollowUp | null = null;
+      do next = await this.runAgent(job, next);
+      while (typeof next !== 'string');
+      outcome = next;
     } catch (error) {
       this.options.reporter.event('error', {
         leaseId: lease.leaseId,
@@ -739,15 +800,97 @@ export class Listener {
   }
 
   /**
+   * Writes the job files, starts one agent and waits for its end.
+   *
+   * @param job - Job.
+   * @param followUp - Set when an earlier agent of this job ended.
+   * @returns How the job ended, or what the next agent has to know.
+   */
+  private async runAgent(
+    job: Job,
+    followUp: AgentFollowUp | null,
+  ): Promise<JobOutcome | AgentFollowUp> {
+    const { lease } = job;
+    job.state = 'starting';
+    job.proc = null;
+    const instructions = await this.options.api
+      .request<HarnessNodeInstructions>(
+        'GET',
+        nodesPath(
+          job.projectId,
+          `${encodeURIComponent(lease.leaseId)}/instructions`,
+        ),
+      )
+      .catch(() => null);
+    const questions = [
+      ...new Map(
+        [
+          ...(followUp?.questions ?? []),
+          ...(instructions?.ownerQuestions ?? []),
+        ].map((q) => [q.questionId, q]),
+      ).values(),
+    ];
+    const files = await writeJobFiles(
+      this.options.workdir,
+      lease,
+      instructions,
+      this.options.mcp,
+      questions,
+      followUp,
+    );
+    job.dir = files.dir;
+    job.logStart = await fs.promises.stat(files.logFile).then(
+      (stat) => stat.size,
+      () => 0,
+    );
+    if (this.stopping || job.closed)
+      return job.closed === 'accepted' ? 'accepted' : this.release(job);
+    for (const q of questions) if (q.answer) job.toldAnswers.add(q.questionId);
+    const plan = buildAgentPlan(this.options.agent, {
+      dir: files.dir,
+      prompt: files.prompt,
+      mcp: this.options.mcp,
+      mcpConfigFile: files.mcpConfigFile,
+      exec: this.options.exec,
+      model: this.options.model,
+      agentArgs: this.options.agentArgs,
+      requestedEffort: instructions?.requestedEffort,
+      effortLevels: this.options.effortLevels,
+      env: {
+        ...this.options.childEnv,
+        ...(this.options.mcp.env ?? {}),
+        GROW_LEASE_ID: lease.leaseId,
+        GROW_PROJECT_ID: job.projectId,
+        GROW_API_URL: this.options.apiUrl,
+        GROW_MCP_URL: this.options.mcpUrl,
+      },
+    });
+    job.proc = this.options.spawner.spawn(plan, files.logFile);
+    job.state = 'running';
+    this.options.reporter.event('started', {
+      leaseId: lease.leaseId,
+      agent: this.options.agent,
+      pid: job.proc.pid ?? null,
+      dir: files.dir,
+      effort: plan.effort,
+      requestedEffort: plan.requestedEffort,
+    });
+    this.status();
+    const exit = await job.proc.exited;
+    return this.afterExit(job, exit);
+  }
+
+  /**
    * Decides what an agent's exit means for its lease.
    *
    * @param job - Job.
    * @param exit - Exit code and spawn error.
+   * @returns How the job ended, or what the next agent has to know.
    */
   private async afterExit(
     job: Job,
     exit: { code: number | null; error?: string },
-  ): Promise<JobOutcome> {
+  ): Promise<JobOutcome | AgentFollowUp> {
     if (job.closed === 'accepted') return 'accepted';
     if (job.closed === 'lost') return 'lost';
     // Ask the Platform: a batch heartbeat of this one lease says whether it is
@@ -778,12 +921,13 @@ export class Listener {
     const lost = state.lost?.find((l) => l.leaseId === job.lease.leaseId);
     if (lost) return lost.status === 'accepted' ? 'accepted' : 'lost';
     if (job.killedByUser) return this.release(job);
-    // The agent finished cleanly and printed an answer but never submitted
-    // it (for example its Grow tools were unavailable): submit that answer
-    // for it. The server validates it exactly like a submit from the agent.
-    if (exit.code === 0 && !exit.error) {
-      const fallback = await this.submitFinalMessage(job);
-      if (fallback) return fallback;
+    if (!exit.error) {
+      const next = await this.afterUnfinished(
+        job,
+        exit.code === 0,
+        state.waitingForOwner?.includes(job.lease.leaseId) ?? false,
+      );
+      if (next) return next;
     }
     const why = exit.error
       ? `could not start (${exit.error})`
@@ -796,29 +940,195 @@ export class Listener {
   }
 
   /**
+   * An agent ended without submitting: go on with the owner's answers, correct
+   * a question in the agent's own chat, or submit its final message.
+   *
+   * @param job - Job whose agent ended.
+   * @param clean - Whether the agent exited with code 0.
+   * @param open - Whether the heartbeat named the job as waiting.
+   * @returns The outcome, what the next agent has to know, or null (useless end).
+   */
+  private async afterUnfinished(
+    job: Job,
+    clean: boolean,
+    open: boolean,
+  ): Promise<JobOutcome | AgentFollowUp | null> {
+    const log = await this.readLog(job);
+    const text =
+      this.options.agent === 'custom' ? null : extractFinalMessage(log);
+    const answers = await this.readAnswers(job);
+    if (open || (answers?.openCount ?? 0) > 0)
+      return this.waitForOwner(job, text);
+    // Answered around the time the agent ended: it may not know the answer.
+    // Its log has the time of every answer it read itself.
+    const unread = answers?.questions.some(
+      (q) =>
+        q.mine &&
+        q.answer &&
+        !job.toldAnswers.has(q.questionId) &&
+        !log.includes(q.answer.answeredAt),
+    );
+    if (answers && unread)
+      return this.goOnWithAnswers(job, answers.questions, text);
+    if (!clean || !text) return null;
+    const output = parseOutput(text);
+    if (
+      answers?.supported !== false &&
+      typeof output === 'string' &&
+      endsWithQuestion(output)
+    )
+      return this.correctQuestion(job, text);
+    // The agent printed an answer but never submitted it (for example its Grow
+    // tools were unavailable): submit it. The server validates it exactly like
+    // a submit from the agent.
+    const submitted = await this.submitFinalMessage(job, output);
+    return submitted === 'owner_answer_pending'
+      ? this.waitForOwner(job, text)
+      : submitted;
+  }
+
+  /**
+   * What the current agent of a job printed.
+   *
+   * @param job - Job.
+   */
+  private async readLog(job: Job): Promise<string> {
+    if (!job.dir) return '';
+    try {
+      const log = await fs.promises.readFile(path.join(job.dir, 'agent.log'));
+      return log.subarray(job.logStart).toString('utf8');
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Reads the questions of a job without waiting.
+   *
+   * @param job - Job.
+   * @returns Null when the Platform did not answer.
+   */
+  private async readAnswers(job: Job): Promise<OwnerAnswers | null> {
+    try {
+      const result =
+        await this.options.api.request<HarnessWaitForAnswersResult>(
+          'POST',
+          nodesPath(
+            job.projectId,
+            `${encodeURIComponent(job.lease.leaseId)}/questions/wait`,
+          ),
+          { body: { timeoutSeconds: 0 } },
+        );
+      return {
+        supported: true,
+        questions: result?.questions ?? [],
+        openCount: result?.openCount ?? 0,
+      };
+    } catch (error) {
+      if (error instanceof CliError && [404, 405].includes(error.status ?? 0))
+        return { supported: false, questions: [], openCount: 0 };
+      this.options.reporter.event('error', {
+        leaseId: job.lease.leaseId,
+        ...errorFacts(error),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * Keeps the lease of a job whose agent ended with an open question. The
+   * batch heartbeat keeps it alive and tells when no question is open.
+   *
+   * @param job - Job.
+   * @param lastMessage - Last message of the agent.
+   */
+  private async waitForOwner(
+    job: Job,
+    lastMessage: string | null,
+  ): Promise<JobOutcome | AgentFollowUp> {
+    if (job.answerRestarts >= MAX_ANSWER_RESTARTS)
+      return this.failRestarts(job);
+    job.state = 'parked';
+    this.setWaiting(job, true);
+    while (!job.closed && !job.killedByUser && !this.stopping) {
+      await new Promise<void>((resolve) => (job.wake = resolve));
+      job.wake = null;
+      if (job.closed || job.killedByUser || this.stopping) break;
+      const answers = await this.readAnswers(job);
+      if (answers?.openCount === 0)
+        return this.goOnWithAnswers(job, answers.questions, lastMessage);
+    }
+    return job.closed ?? this.release(job);
+  }
+
+  /**
+   * Starts the agent of a job again with the owner's answers.
+   *
+   * @param job - Job.
+   * @param questions - Questions with their answers.
+   * @param lastMessage - Last message of the agent that ended.
+   */
+  private async goOnWithAnswers(
+    job: Job,
+    questions: HarnessOwnerQuestion[],
+    lastMessage: string | null,
+  ): Promise<JobOutcome | AgentFollowUp> {
+    if (job.answerRestarts >= MAX_ANSWER_RESTARTS)
+      return this.failRestarts(job);
+    job.answerRestarts += 1;
+    this.setWaiting(job, false);
+    return { reason: 'answered', questions, lastMessage };
+  }
+
+  /**
+   * Fails a job whose agents end again and again before the job is done.
+   *
+   * @param job - Job.
+   */
+  private failRestarts(job: Job): Promise<JobOutcome> {
+    return this.fail(
+      job,
+      `The local ${this.options.agent} agent ended ${MAX_ANSWER_RESTARTS + 1} times without finishing the job, although it got the answers of the project owner.`,
+    );
+  }
+
+  /**
+   * An agent ended with a question in its own chat: start it once more with a
+   * correction, then fail the job.
+   *
+   * @param job - Job.
+   * @param text - The question.
+   */
+  private async correctQuestion(
+    job: Job,
+    text: string,
+  ): Promise<JobOutcome | AgentFollowUp> {
+    if (this.stopping) return this.release(job);
+    if (job.corrected)
+      return this.fail(
+        job,
+        `Local ${this.options.agent} agent ended twice with a question in its own chat instead of asking the project owner with grow_ask_owner. Its last message: ${text}`,
+      );
+    job.corrected = true;
+    this.options.reporter.event('question_in_chat', {
+      leaseId: job.lease.leaseId,
+      projectId: job.projectId,
+    });
+    return { reason: 'question_in_chat', questions: [], lastMessage: text };
+  }
+
+  /**
    * Submits the agent's final message when it ended without submitting.
    *
    * @param job - Job whose agent exited with code 0.
-   * @returns `accepted`, `failed` (rejected output) or null (no answer found).
+   * @param output - Final message (parsed when it is JSON).
+   * @returns `accepted`, `failed` (rejected output), `owner_answer_pending`
+   *   (a question is still open) or null (could not submit).
    */
-  private async submitFinalMessage(job: Job): Promise<JobOutcome | null> {
-    if (!job.dir || this.options.agent === 'custom') return null;
-    let log: string;
-    try {
-      log = await fs.promises.readFile(path.join(job.dir, 'agent.log'), 'utf8');
-    } catch {
-      return null;
-    }
-    const text = extractFinalMessage(log);
-    if (!text) return null;
-    let output: unknown = text;
-    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text);
-    const candidate = fenced ? fenced[1] : text;
-    try {
-      output = JSON.parse(candidate);
-    } catch {
-      output = text;
-    }
+  private async submitFinalMessage(
+    job: Job,
+    output: unknown,
+  ): Promise<JobOutcome | 'owner_answer_pending' | null> {
     try {
       const result = await this.options.api.request<HarnessSubmitResult>(
         'POST',
@@ -839,6 +1149,11 @@ export class Listener {
         );
       return 'accepted';
     } catch (error) {
+      if (
+        error instanceof CliError &&
+        error.code === HARNESS_ERROR_CODES.ownerAnswerPending
+      )
+        return 'owner_answer_pending';
       this.options.reporter.event('error', {
         leaseId: job.lease.leaseId,
         ...errorFacts(error),
@@ -921,14 +1236,15 @@ export class Listener {
     const jobs = [...this.jobs.values()].filter((j) => !j.closed);
     const interval = Math.min(
       this.timing.heartbeatMs,
-      ...jobs.map((j) => j.heartbeatMs),
+      ...jobs.map((j) => (j.waiting ? this.timing.ownerPollMs : j.heartbeatMs)),
     );
     this.nextHeartbeatAt = Date.now() + interval;
     await this.heartbeatAll(jobs);
   }
 
   /**
-   * Sends batch heartbeats and stops agents of lost leases.
+   * Sends batch heartbeats, stops agents of lost leases and notes which jobs
+   * wait for the project owner.
    *
    * @param jobs - Jobs to keep alive.
    */
@@ -944,6 +1260,7 @@ export class Listener {
     for (const [projectId, list] of byProject) {
       for (let i = 0; i < list.length; i += HARNESS_MAX_PARALLEL_LEASES) {
         const chunk = list.slice(i, i + HARNESS_MAX_PARALLEL_LEASES);
+        const askedAt = Date.now();
         let result: HarnessHeartbeatBatchResult;
         try {
           result = await this.options.api.request<HarnessHeartbeatBatchResult>(
@@ -966,13 +1283,35 @@ export class Listener {
               lost.status === 'accepted' ? 'accepted' : 'lost',
             );
         }
+        const open = new Set(result?.waitingForOwner ?? []);
+        for (const job of chunk)
+          if (job.waitingChangedAt <= askedAt)
+            this.applyWaiting(job, open.has(job.lease.leaseId));
       }
     }
   }
 
+  /**
+   * Applies what a heartbeat said about the questions of a job.
+   *
+   * @param job - Job.
+   * @param open - Whether it has an open question.
+   */
+  private applyWaiting(job: Job, open: boolean): void {
+    if (job.closed || this.jobs.get(job.lease.leaseId) !== job) return;
+    if (job.state === 'parked') {
+      if (!open) job.wake?.();
+      return;
+    }
+    this.setWaiting(job, open);
+    if (open && this.stopping) this.releaseWaiting(job);
+  }
+
   /** Session heartbeat with capacity and busy slots (best effort). */
   private async sessionHeartbeat(): Promise<void> {
-    await this.options.sessionHeartbeat(this.jobs.size).catch(() => undefined);
+    await this.options
+      .sessionHeartbeat(this.slotJobs().length)
+      .catch(() => undefined);
   }
 
   /**
@@ -1041,6 +1380,20 @@ export class Listener {
       }
       if (!this.options.projectIds) projects = null;
     }
+  }
+}
+
+/**
+ * Output in a final message: JSON (also in a code fence) or the text itself.
+ *
+ * @param text - Final message of an agent.
+ */
+function parseOutput(text: string): unknown {
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text);
+  try {
+    return JSON.parse(fenced ? fenced[1] : text);
+  } catch {
+    return text;
   }
 }
 

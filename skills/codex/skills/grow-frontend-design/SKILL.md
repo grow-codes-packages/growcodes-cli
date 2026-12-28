@@ -3,7 +3,7 @@ name: grow-frontend-design
 description: "Design rules that make a Grow Codes project's frontend look deliberate, not templated - ground the look in the project's subject and Design settings, lock the tokens in DESIGN.md, theme only the selected UI framework and icon pack, follow page patterns for dashboards, tables, forms, settings, auth and landing pages, and review screenshots at 1440, 768 and 390 px with a scored rubric. Use when a node's skillHint is grow-frontend-design or the user asks to improve a project's UI."
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-frontend-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-frontend-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow frontend design
 
@@ -28,8 +28,10 @@ the `grow-implement-code` skill and follow the `grow-safety` skill throughout.
 - Design settings come from the node instructions (palette, heading and body fonts, styles, mood, notes,
   the UI framework `uiFramework` and the icon pack `iconPack`), else from an existing `DESIGN.md`, else
   from the frontend's `package.json` and theme. The owner's settings always win, even when they choose a
-  look this skill calls a cliché. In a claimed node, do not ask: decide what is missing and write the
-  assumption in DESIGN.md. In a direct chat, ask the user once when the framework or palette is unknown.
+  look this skill calls a cliché. In a claimed node, decide small things that are
+  missing yourself and write the assumption in DESIGN.md; a choice that changes the product (what a page
+  offers, who sees it, a new brand look) goes to the owner through `grow_ask_owner`, never into your chat.
+  In a direct chat without a job, ask the user once when the framework or palette is unknown.
 - Name the subject, the audience and the primary job before designing. The subject's industry, materials and
   vernacular are where distinctive choices come from. Use the project's real entities, fields, roles and
   numbers everywhere: never lorem ipsum.

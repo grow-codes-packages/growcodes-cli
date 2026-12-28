@@ -24,6 +24,10 @@ brainstorm the specification with you first.
 Set the project's AI executor to **My harness** in User Panel (project, Connect your AI) so its
 workflow nodes wait for Claude.
 
+When Claude needs a decision or your approval during a step, it asks in the project journey of User
+Panel, not in the Claude chat. Answer there; Claude does the rest of the work meanwhile and then waits
+for you. Describing a new project stays a conversation in Claude.
+
 Claude never publishes your project and never controls User Panel or any Grow website (no
 computer use or browser automation): publishing, approvals and billing stay with you in User Panel. Every call is recorded in your
 audit log (User Panel, Account, Audit log), and you can revoke the connection at any time.
@@ -31,4 +35,4 @@ audit log (User Panel, Account, Audit log), and you can revoke the connection at
 Requires a Grow Codes plan with Grow Connect and acceptance of the
 [Connected AI Harness Terms](https://grow.codes/legal/connected-ai-harness-terms). Privacy policy: https://grow.codes/privacy.
 
-Skills pack v1.9.0.
+Skills pack v1.10.0.

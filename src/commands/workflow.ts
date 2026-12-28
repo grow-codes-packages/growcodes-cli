@@ -6,6 +6,7 @@
 import { flagBool, flagNumber, flagString } from '../args.js';
 import { CliError, EXIT_CODES, usageError } from '../errors.js';
 import { waitForLeasesOnStream } from '../listen/wait.js';
+import { answersSection } from '../listen/owner-questions.js';
 import { longCall } from '../long-call.js';
 import { renderTable } from '../output.js';
 import {
@@ -103,7 +104,10 @@ export function submitBody(text: string, format?: string): { output: unknown } {
  * @param ctx - Command context.
  * @param leaf - Path after `harness/nodes/`.
  */
-async function nodesPath(ctx: CommandContext, leaf = ''): Promise<string> {
+export async function nodesPath(
+  ctx: CommandContext,
+  leaf = '',
+): Promise<string> {
   return `projects/${seg(await ctx.projectId())}/harness/nodes${leaf ? `/${leaf}` : ''}`;
 }
 
@@ -641,6 +645,7 @@ export const workflowCommands: CommandDef[] = [
         (value) => {
           const i = value as HarnessNodeInstructions;
           return [
+            ...answersSection(i.ownerQuestions ?? []),
             '# System',
             i.systemPrompt,
             '',

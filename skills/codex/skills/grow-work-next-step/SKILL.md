@@ -1,9 +1,9 @@
 ---
 name: grow-work-next-step
-description: 'Run Grow Codes workflow work in this harness. Loop - check project status, claim node leases, fetch instructions, do the work with the workspace tools while sending heartbeats, validate, submit, fix rejections. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 20 at once); swarm leases split into sub-tasks. Stopping a run uses grow_stop_run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
+description: 'Run Grow Codes workflow work in this harness. Loop - check status, claim leases, fetch instructions, work while sending heartbeats, validate, submit. Questions to the project owner go through grow_ask_owner, never into the chat. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 20 at once); swarm leases split into sub-tasks. grow_stop_run stops a run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.9.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -54,6 +54,9 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
      per sub-agent (the nearest lower level if it lacks that one). If it does not, or the field is
      missing or `null`, work with your current effort. Never say that an effort was applied unless
      you set it.
+   - `ownerQuestions` (optional): questions of this job to the project owner, and decisions the owner
+     took for this step before. Follow the answers and never ask the same again
+     (see "Questions to the project owner").
 6. **Heartbeat.** Call `grow_heartbeat_node` (`growcodes workflow heartbeat <leaseId>`) every `heartbeatIntervalSeconds` while you work, and
    before any command that may run longer than half the interval. A lease without heartbeats expires
    (`lease_expired`): stop working on it and do not submit; it is reopened or falls back to Grow's
@@ -69,9 +72,12 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
      `grow_git`.
    - For a stack service, see the `grow-stack-ops` skill. You may restart, stop and start the stack
      services and install packages without asking (the `grow-safety` skill, section 5).
+   - A decision only the owner can take, or an approval: `grow_ask_owner`, never your chat (see
+     "Questions to the project owner").
 8. **Validate and save.** Before submitting, check the output yourself: every required field of
    `outputSchema`, types, enums, lengths and patterns; run the validator or check script the
-   instructions name with `grow_exec` until it passes; walk through each `postChecks` item. Then make
+   instructions name with `grow_exec` until it passes; walk through each `postChecks` item; and no question to the owner
+   may be open. Then make
    every save the instructions ask for through the node tools:
    `grow_call_node_tool` with `projectId`, `leaseId`, `tool` (a name from `nodeTools`) and `arguments`
    matching that tool's `inputSchema` (`growcodes workflow call-tool <leaseId> <tool> --args <json>`).
@@ -85,8 +91,41 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
    - `accepted: true`: done. If `nextLeaseId` is set, claim it and go to step 5.
    - `accepted: false` with `errors` (`node_output_invalid`): the lease stays yours. Fix exactly the
      listed `path`s, validate again and resubmit. Never drop required content or weaken it to pass.
+   - `owner_answer_pending`: a question of this job is still open. Nothing was submitted: wait for the
+     answer or withdraw the question, then submit again. The output is never a question.
 10. **Next.** Go back to step 3. When nothing is claimable but a run is running, server nodes may
     be working: check `grow_get_run` every 30 to 60 seconds for a few minutes before you report.
+
+## Questions to the project owner
+
+the `grow-safety` skill says when to ask and when to decide yourself. How:
+
+1. **Ask.** `grow_ask_owner` with `projectId`, `leaseId`, `question`, `reason`, 2 to 6 `options` (`id`,
+   `label`, `description`), `recommendedOptionId` and `recommendationReason`
+   (`growcodes workflow ask <leaseId>`). Write for somebody who does not see your chat: one question in
+   plain words, and in `reason` what depends on it. The owner can always answer in their own words.
+   - An action that needs an approval: `kind: "approval"` without `options`; name the exact action and its
+     target. The answer is `approve` or `refuse`.
+   - `existing: true`: this was asked before in this run. Use its answer if it has one.
+2. **Go on** with everything that does not depend on the answer, and save it.
+3. **Wait.** `grow_get_owner_answers` (`growcodes workflow answers <leaseId>`) returns the moment an
+   answer is there, else after `timeoutSeconds` (0 to 55, default 50; 0 only looks) with
+   `timedOut: true`. Call it again and again until `openCount` is 0. Each call keeps this job alive.
+   An answer may take hours or days; the job stays open for up to 7 days. Do not end your turn, do not
+   guess, and do not release the job because of the wait. Refused with `429` (too many waits at once)?
+   Look with `timeoutSeconds: 0` once a minute instead.
+4. **Use the answer.** `answer.optionId` is the choice, `answer.text` the owner's own words or a note to
+   the choice: follow both. `refuse`: do not do the action.
+5. **Withdraw** a question you no longer need: `grow_withdraw_owner_question` with `questionId` and
+   `reason` (`growcodes workflow withdraw <leaseId> <questionId>`).
+
+- **Taking over a job:** read `ownerQuestions` first. An open one with `mine: true` is now yours: wait for
+  its answer, do not ask it again. `mine: false` is a decision from another job of this step: it counts
+  for you too. An approval of another job never does.
+- **Sub-agents:** the one that holds a lease asks and waits with its own `leaseId`. One without a lease
+  tells the lead agent, who asks with the lease of that work.
+- **No such tool?** Update the CLI and restart the app (the `grow-prepare-harness` skill). Until then release
+  the job instead of asking in the chat.
 
 ## Listening mode
 
@@ -109,6 +148,11 @@ the owner starts there. One step often starts many AI nodes at once (up to 80): 
      rest with `grow_heartbeat_nodes`.
    - No sub-agents and many jobs: suggest `growcodes listen` or Codex sub-agents
      (the `grow-prepare-harness` skill). Report in one line, then go back to 2.
+   - A job that waits for the owner does not stop the others. The agent that does the job asks and
+     waits itself; you keep the heartbeats (`waitingForOwner` in the answer lists such jobs), leave its
+     sub-agent running and claim more work. Without sub-agents, work on the other jobs and look for the
+     answer in between (`timeoutSeconds: 0`). If all jobs wait, keep waiting: go round the waiting jobs
+     with `grow_get_owner_answers`, and never end your turn or ask in the chat.
 4. Empty wait: call `grow_wait_for_work` again. One wait at a time per project; never poll faster
    (if it returns early without work, pause a few seconds).
 5. Ask whether to keep listening only after **10 empty waits in a row** with no active run
@@ -159,8 +203,11 @@ Stop only the run the user named. To give up on a single node, see the next sect
 - You lack access, a tool or time for this lease: `grow_release_node` (`growcodes workflow release`)
   returns it so it can be claimed again (by you later, another session or the server fallback).
 - The node cannot succeed for anyone (inputs missing or contradictory, the same rejection after three
-  honest fix rounds): tell the user, and with their approval `grow_fail_node` with a short actionable
-  `reason` (`growcodes workflow fail <leaseId> --reason <text>`). Failing stops that run; the owner can retry it in User Panel.
+  honest fix rounds): ask with `grow_ask_owner` and `kind: "approval"` whether to give the job up, and say
+  what is missing. After `approve`: `grow_fail_node` with a short actionable `reason`
+  (`growcodes workflow fail <leaseId> --reason <text>`). Failing stops that run; the owner can retry it in
+  User Panel. After `refuse`: follow the owner's note, or release the job.
+- An open question stays open when you release or fail the job; whoever takes it over gets the answer.
 - Never leave a claimed lease silently: release or fail it before you stop.
 
 ## Lease states
@@ -171,12 +218,15 @@ over).
 
 ## Errors
 
-| Code                     | Meaning               | Do                                                                       |
-| ------------------------ | --------------------- | ------------------------------------------------------------------------ |
-| `lease_not_claimable`    | Taken or closed       | List again, pick another                                                 |
-| `lease_not_holder`       | Another holder        | Stop work on it                                                          |
-| `lease_expired`          | Heartbeats missed     | Stop; reclaim if reopened                                                |
-| `node_output_invalid`    | Output rejected       | Fix the listed paths, resubmit                                           |
-| `path_outside_workspace` | Path outside root     | Use a path under `rootPath`                                              |
-| `confirmation_required`  | Needs `confirm: true` | Restart or stop of the stack: send it. Else ask the user (`grow-safety`) |
-| `harness_session_limit`  | Plan session limit    | Close another session                                                    |
+| Code                       | Meaning                    | Do                                                                          |
+| -------------------------- | -------------------------- | --------------------------------------------------------------------------- |
+| `lease_not_claimable`      | Taken or closed            | List again, pick another                                                    |
+| `lease_not_holder`         | Another holder             | Stop work on it                                                             |
+| `lease_expired`            | Heartbeats missed          | Stop; reclaim if reopened                                                   |
+| `node_output_invalid`      | Output rejected            | Fix the listed paths, resubmit                                              |
+| `path_outside_workspace`   | Path outside root          | Use a path under `rootPath`                                                 |
+| `confirmation_required`    | Needs `confirm: true`      | Restart or stop of the stack: send it. Else get an approval (`grow-safety`) |
+| `harness_session_limit`    | Plan session limit         | Close another session                                                       |
+| `owner_answer_pending`     | A question is open         | Wait for the answer or withdraw it, then submit                             |
+| `owner_question_not_found` | Not a question of this job | Read this job's questions with `grow_get_owner_answers`                     |
+| `owner_question_limit`     | Too many questions         | Decide small things yourself; wait for the open answers                     |

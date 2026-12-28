@@ -196,12 +196,22 @@ export function describeListenEvent(
       return `Lost ${lease}: cancelled, expired or taken back; stopping its agent`;
     case 'released':
       return `Released ${lease}`;
+    case 'waiting_for_owner':
+      return `${lease} is waiting for your answer in the User Panel`;
+    case 'waiting_for_owner_ended':
+      return `${lease} goes on: no question is open any more`;
+    case 'question_in_chat':
+      return `${lease}: the agent asked in its own chat; starting it again so it asks in the User Panel`;
     case 'fallback':
       return `Event stream not available; long-polling instead.`;
     case 'stopping':
       return data.force
         ? 'Stopping the agents and releasing their leases…'
-        : `Stopping: no new work; waiting for ${String(data.running ?? 0)} running job(s). Ctrl+C again stops them.`;
+        : `Stopping: no new work; waiting for ${String(data.running ?? 0)} running job(s).${
+            data.waitingForOwner
+              ? ` Releasing ${String(data.waitingForOwner)} job(s) that wait for your answer; the question stays in the User Panel.`
+              : ''
+          } Ctrl+C again stops them.`;
     case 'claim_failed':
       return `Claim failed in ${String(data.projectId)}: ${errorLine(data)}`;
     case 'heartbeat_failed':
@@ -221,7 +231,11 @@ export function describeListenEvent(
  * @param state - Counters.
  */
 export function statusLine(state: ListenerState): string {
-  return `growcodes listen · ${state.mode} · ${state.busy}/${state.capacity} busy · ${state.waiting} waiting · ${state.accepted} done · ${state.failed} failed`;
+  return `growcodes listen · ${state.mode} · ${state.busy}/${state.capacity} busy · ${state.waiting} waiting${
+    state.waitingForOwner
+      ? ` · ${state.waitingForOwner} waiting for your answer in the User Panel`
+      : ''
+  } · ${state.accepted} done · ${state.failed} failed`;
 }
 
 /**
@@ -306,7 +320,11 @@ export const listenCommands: CommandDef[] = [
       'Permissions (no prompts, confined to the job folder): codex runs with -s workspace-write,',
       "approval_policy='never' and the Grow tools approved; claude with --permission-mode dontAsk and",
       'only mcp__grow__* plus Read/Edit/Write under the job folder allowed. --agent-args "<flags>"',
-      'replaces these permission flags (keep the Grow tools allowed).',
+      'replaces these permission flags (keep the Grow tools allowed). The question tool of Claude Code',
+      'is always off (--disallowedTools AskUserQuestion).',
+      '',
+      'Questions: an agent asks you in the User Panel, never in its own chat. A job that waits for your',
+      'answer takes no slot. When its agent has ended, it is started again with your answer.',
       '',
       'Effort: when the project owner chose an effort in Grow, each job starts with it: codex gets',
       "-c model_reasoning_effort='<effort>', claude gets --effort <effort>, lowered to what the",
@@ -317,7 +335,8 @@ export const listenCommands: CommandDef[] = [
       'concurrency - ceil(concurrency / 4) slots so sub-tasks always find a free slot.',
       'With --concurrency 1 the one slot takes either, so sub-tasks cannot run in parallel.',
       '',
-      'Ctrl+C: stop claiming, release leases that have not started, let running agents finish.',
+      'Ctrl+C: stop claiming, release leases that have not started or wait for your answer, let running',
+      'agents finish.',
       'Ctrl+C again: stop the agents and release their leases.',
     ].join('\n'),
     flags: {

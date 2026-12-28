@@ -74,11 +74,11 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.SpecificationReview>().toEqualTypeOf<contract.SpecificationReview>();
   });
 
-  it('lists the 54 public MCP tools: grow_prepare_harness first, the batch, sub-task and picture tools last', () => {
-    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(54);
-    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(54);
+  it('lists the 57 public MCP tools: grow_prepare_harness first, the picture and owner question tools last', () => {
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(57);
+    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(57);
     expect(contract.HARNESS_MCP_TOOL_NAMES[0]).toBe('grow_prepare_harness');
-    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-11)).toEqual([
+    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-14)).toEqual([
       'grow_list_runs',
       'grow_stop_run',
       'grow_wait_for_work',
@@ -90,6 +90,9 @@ describe('wire types mirror the vendored harness contract', () => {
       'grow_attach_feature_image',
       'grow_list_feature_images',
       'grow_remove_feature_image',
+      'grow_ask_owner',
+      'grow_get_owner_answers',
+      'grow_withdraw_owner_question',
     ]);
   });
 
@@ -121,6 +124,32 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.HarnessCreateSubtasksResult>().toEqualTypeOf<contract.HarnessCreateSubtasksResult>();
     expectTypeOf<local.HarnessSubtaskState>().toEqualTypeOf<contract.HarnessSubtaskState>();
     expectTypeOf<local.HarnessSubtaskList>().toEqualTypeOf<contract.HarnessSubtaskList>();
+  });
+
+  it('questions to the project owner: limits, option ids, types and routes', () => {
+    expect(local.HARNESS_OWNER_QUESTION_LIMITS).toEqual(
+      contract.HARNESS_OWNER_QUESTION_LIMITS,
+    );
+    expect(local.HARNESS_WAIT_FOR_ANSWERS_SECONDS).toEqual(
+      contract.HARNESS_WAIT_FOR_ANSWERS_SECONDS,
+    );
+    expect(local.HARNESS_OWNER_APPROVAL_OPTION_IDS).toEqual(
+      contract.HARNESS_OWNER_APPROVAL_OPTION_IDS,
+    );
+    expectTypeOf<local.HarnessOwnerQuestionKind>().toEqualTypeOf<contract.HarnessOwnerQuestionKind>();
+    expectTypeOf<local.HarnessOwnerQuestionStatus>().toEqualTypeOf<contract.HarnessOwnerQuestionStatus>();
+    expectTypeOf<local.HarnessOwnerQuestionOption>().toEqualTypeOf<contract.HarnessOwnerQuestionOption>();
+    expectTypeOf<local.HarnessOwnerAnswer>().toEqualTypeOf<contract.HarnessOwnerAnswer>();
+    expectTypeOf<local.HarnessOwnerQuestion>().toEqualTypeOf<contract.HarnessOwnerQuestion>();
+    expectTypeOf<local.HarnessAskOwnerRequest>().toEqualTypeOf<contract.HarnessAskOwnerRequest>();
+    expectTypeOf<local.HarnessAskOwnerResult>().toEqualTypeOf<contract.HarnessAskOwnerResult>();
+    expectTypeOf<local.HarnessWaitForAnswersRequest>().toEqualTypeOf<contract.HarnessWaitForAnswersRequest>();
+    expectTypeOf<local.HarnessWaitForAnswersResult>().toEqualTypeOf<contract.HarnessWaitForAnswersResult>();
+    expectTypeOf<local.HarnessWithdrawQuestionRequest>().toEqualTypeOf<contract.HarnessWithdrawQuestionRequest>();
+    expectTypeOf<local.HarnessWithdrawQuestionResult>().toEqualTypeOf<contract.HarnessWithdrawQuestionResult>();
+    const base = '/api/v1/platform/projects/p1/harness/nodes/l1/questions';
+    for (const path of [base, `${base}/wait`, `${base}/q1/withdraw`])
+      expect(inContract('POST', path), path).toBe(true);
   });
 
   it('describes the inputs of the run, wait and review tools', () => {

@@ -12,6 +12,7 @@ import { redactSecrets } from '../redact.js';
 import type {
   HarnessNodeInstructions,
   HarnessNodeLease,
+  HarnessOwnerQuestion,
 } from '../wire-types.js';
 import {
   EFFORT_LEVELS,
@@ -21,6 +22,11 @@ import {
   mapRequestedEffort,
   type EffortLevel,
 } from './effort.js';
+import {
+  answersSection,
+  followUpSection,
+  type AgentFollowUp,
+} from './owner-questions.js';
 
 /** Agents `growcodes listen` can start. */
 export const LISTEN_AGENTS = ['codex', 'claude', 'custom'] as const;
@@ -98,27 +104,51 @@ export function tomlArray(values: readonly string[]): string {
   return `[${values.map(tomlString).join(', ')}]`;
 }
 
+/** How a job asks the project owner: never in the chat of the agent. */
+const OWNER_QUESTION_RULES: readonly string[] = [
+  '## Questions and approvals',
+  '',
+  'Nobody reads your chat. Every question about the project and every approval goes through the Grow',
+  'MCP tool `grow_ask_owner`; the project owner answers in the User Panel.',
+  '',
+  "- Never use your app's own question tool, never end with a question, and never submit a question",
+  '  as the output.',
+  '- Ask only when the answer changes your work and neither the instructions, the project data nor an',
+  '  earlier answer decides it. Make small, reversible choices yourself and name them in the result.',
+  '- One question per call, with the reason, 2-6 choices and your recommendation. After asking, finish',
+  '  everything that does not depend on the answer. Then call `grow_get_owner_answers` again and again',
+  '  until the answer is there. Never guess and never submit without it.',
+  '- Take a question back with `grow_withdraw_owner_question` when it is not needed any more.',
+  '- Never ask for passwords, keys or tokens: report them as blocked, as the instructions say.',
+  '- Without these tools (older Grow server) decide yourself, or fail the job and name the question.',
+  '',
+];
+
 /**
- * The development stack rules of a job. Nobody can answer a question in a
- * `growcodes listen` job, so the agent decides itself. Only the agent that
+ * The development stack rules of a job. Restarts and installs need no
+ * approval; other approvals go through `grow_ask_owner`. Only the agent that
  * holds the whole job (the lead) stops or starts the stack; a sub-task names
  * the service it needs restarted, because other workers share the stack.
  *
  * @param subtask - Whether the lease is a sub-task of another lease.
  */
 function stackRules(subtask: boolean): string[] {
-  const never =
-    'Never wait for an approval, nobody can answer here. Never delete data or volumes.';
+  const approvals = [
+    '  Restarts and installs need no approval. Never delete data or volumes without an approval of the',
+    '  owner through `grow_ask_owner`.',
+  ];
   if (subtask)
     return [
       '- This is a development stack: install the packages the job needs. When a service needs a',
       '  restart, stop or start, name it and the reason in your output: the parent job does it.',
       '  Restart one service yourself only when your own check cannot continue without it, and never',
-      `  stop the stack. ${never}`,
+      '  stop the stack.',
+      ...approvals,
     ];
   return [
     '- This is a development stack: restart, stop or start it and install packages when the job needs',
-    `  it. After a stop, start it again. ${never}`,
+    '  it. After a stop, start it again.',
+    ...approvals,
   ];
 }
 
@@ -127,10 +157,14 @@ function stackRules(subtask: boolean): string[] {
  *
  * @param lease - Claimed lease.
  * @param instructionsFile - Path of the instructions copy (null when it could not be fetched).
+ * @param questions - Questions to the owner, with their answers.
+ * @param followUp - Set when an earlier agent of this job ended before it was done.
  */
 export function buildLeasePrompt(
   lease: HarnessNodeLease,
   instructionsFile: string | null,
+  questions: readonly HarnessOwnerQuestion[] = [],
+  followUp: AgentFollowUp | null = null,
 ): string {
   const runtime = lease.runtime ?? 'agent';
   const swarm = runtime === 'opencode' || runtime === 'sandbox-agent';
@@ -142,6 +176,8 @@ export function buildLeasePrompt(
     'The listener already claimed it and keeps it alive with heartbeats: do NOT claim it, do NOT',
     'claim other leases, and do not send heartbeats yourself.',
     '',
+    ...(followUp ? followUpSection(followUp) : []),
+    ...answersSection(questions),
     '## Do this',
     '',
     `1. Read the task with the Grow MCP tool \`grow_get_node_instructions\` (projectId \`${lease.projectId}\`,`,
@@ -165,9 +201,11 @@ export function buildLeasePrompt(
     '4. Validate the output against `outputSchema` and the post-node checks, then submit it with',
     '   `grow_submit_node_output`. On `node_output_invalid`, fix exactly the listed paths and submit',
     '   again.',
-    '5. If the job cannot be done, call `grow_fail_node` with a short, actionable reason. Never stop',
-    '   without submitting or failing.',
+    '5. If a technical failure stops the job (a tool or service keeps failing after you tried to repair',
+    '   it), call `grow_fail_node` with a short, actionable reason. Give up for any other reason only',
+    '   after the owner approved it through `grow_ask_owner`. Never stop without submitting or failing.',
     '',
+    ...OWNER_QUESTION_RULES,
     '## Rules',
     '',
     '- Never use computer use, screen control or browser automation on the Grow User Panel or any',
@@ -221,6 +259,32 @@ export function defaultAgentArgs(
     '--permission-mode',
     'dontAsk',
   ];
+}
+
+/** Claude Code's tool that asks the user; nobody sees it in a job. */
+const CLAUDE_QUESTION_TOOL = 'AskUserQuestion';
+
+/**
+ * Flags that switch off Claude Code's own question tool. They are not part of
+ * {@link defaultAgentArgs}, so `--agent-args` cannot drop them by accident.
+ * `codex exec` has no such tool.
+ *
+ * @param agentArgs - The user's `--agent-args`.
+ * @returns No flags when the user's arguments switch it off already.
+ */
+export function noQuestionToolArgs(
+  agentArgs: readonly string[] = [],
+): string[] {
+  let denied = false;
+  for (const arg of agentArgs) {
+    const flag = /^--(?:disallowedTools|disallowed-tools)(?:=(.*))?$/.exec(arg);
+    if (flag) denied = true;
+    else if (arg.startsWith('-')) denied = false;
+    const tools = flag ? (flag[1] ?? '') : arg;
+    if (denied && tools.split(/[\s,]+/).includes(CLAUDE_QUESTION_TOOL))
+      return [];
+  }
+  return ['--disallowedTools', CLAUDE_QUESTION_TOOL];
 }
 
 /**
@@ -358,6 +422,8 @@ export function buildAgentPlan(
       '--output-format',
       'stream-json',
       '--verbose',
+      // Takes several values: a flag must follow.
+      ...noQuestionToolArgs(options.agentArgs),
       '--mcp-config',
       options.mcpConfigFile,
       '--strict-mcp-config',
@@ -464,12 +530,16 @@ export interface JobFiles {
  * @param lease - Lease.
  * @param instructions - Instructions (null when not fetched).
  * @param mcp - How to start the proxy.
+ * @param questions - Questions to the owner, with their answers.
+ * @param followUp - Set when an earlier agent of this job ended before it was done.
  */
 export async function writeJobFiles(
   workdir: string,
   lease: HarnessNodeLease,
   instructions: HarnessNodeInstructions | null,
   mcp: McpLaunch,
+  questions: readonly HarnessOwnerQuestion[] = [],
+  followUp: AgentFollowUp | null = null,
 ): Promise<JobFiles & { prompt: string }> {
   const dir = path.join(workdir, lease.leaseId.replace(/[^A-Za-z0-9_-]/g, '_'));
   await ensureDir(dir, 0o700);
@@ -482,7 +552,7 @@ export async function writeJobFiles(
       `${JSON.stringify(instructions, null, 2)}\n`,
       0o600,
     );
-  const prompt = buildLeasePrompt(lease, instructionsFile);
+  const prompt = buildLeasePrompt(lease, instructionsFile, questions, followUp);
   const promptFile = path.join(dir, 'PROMPT.md');
   await writeFileAtomic(promptFile, prompt, 0o600);
   const mcpConfigFile = path.join(dir, 'mcp.json');

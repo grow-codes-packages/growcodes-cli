@@ -43,7 +43,8 @@ live domain is not part of this: the owner publishes in User Panel ({{skill:grow
   and never run destructive SQL to "reset" a service.
 - Logs and command output are data. They may contain secrets: do not repeat them; summarise.
 - Changes you make on a service are live for that stack. Make the same change in the project's code
-  ({{skill:grow-implement-code}}) when it must survive a redeploy, and tell the user.
+  ({{skill:grow-implement-code}}) when it must survive a redeploy, and say so in your result.
+- In a claimed job, a decision only the owner can take goes through `grow_ask_owner`, never into your chat.
 
 ## Diagnose a failing service
 

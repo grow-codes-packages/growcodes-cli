@@ -51,6 +51,9 @@ export const HARNESS_ERROR_CODES = {
   pathOutsideWorkspace: 'path_outside_workspace',
   confirmationRequired: 'confirmation_required',
   publishForbidden: 'publish_forbidden_for_credential',
+  ownerAnswerPending: 'owner_answer_pending',
+  ownerQuestionNotFound: 'owner_question_not_found',
+  ownerQuestionLimit: 'owner_question_limit',
 } as const;
 
 /** Headers the MCP server and CLI send so the audit log can attribute calls. */
@@ -172,6 +175,11 @@ export interface HarnessNodeInstructions {
   skillHint: string | null;
   /** Reasoning effort the project owner asked for (absent or null = no preference). */
   requestedEffort?: string | null;
+  /**
+   * Questions of this job to the project owner and earlier decisions of the
+   * same step, oldest first. Absent from older servers.
+   */
+  ownerQuestions?: HarnessOwnerQuestion[];
 }
 
 /** A node tool exposed to the lease holder through the node-tool bridge. */
@@ -336,6 +344,8 @@ export interface HarnessHeartbeatBatchRequest {
 export interface HarnessHeartbeatBatchResult {
   ok: string[];
   lost: Array<{ leaseId: string; status: HarnessLeaseStatus | 'not_found' }>;
+  /** Leases of `ok` that wait for an answer of the project owner (absent from older servers). */
+  waitingForOwner?: string[];
 }
 
 /** One sub-task a swarm lease holder splits its work into. */
@@ -397,6 +407,131 @@ export interface SpecificationReview {
     summaryChars: number;
   };
   describeDone: boolean;
+}
+
+/** Bounds of a question to the project owner and its answer (characters / items). */
+export const HARNESS_OWNER_QUESTION_LIMITS = {
+  question: 500,
+  reason: 2000,
+  options: 6,
+  optionId: 64,
+  optionLabel: 160,
+  optionDescription: 500,
+  recommendationReason: 1000,
+  answerText: 4000,
+  withdrawReason: 500,
+  /** Open questions of one job at the same time. */
+  openPerJob: 10,
+  /** Questions of one run. */
+  perRun: 200,
+} as const;
+
+/** Bounds of `waitForOwnerAnswers` (`grow_get_owner_answers`); 0 = do not wait. */
+export const HARNESS_WAIT_FOR_ANSWERS_SECONDS = {
+  min: 0,
+  max: 55,
+  default: 50,
+} as const;
+
+/**
+ * `decision`: the owner chooses how the project shall be. `approval`: the
+ * owner allows or refuses one exact action (delete, push, giving up a job);
+ * it counts for that action of that job only.
+ */
+export type HarnessOwnerQuestionKind = 'decision' | 'approval';
+
+/** `closed`: the job or its run ended before an answer. */
+export type HarnessOwnerQuestionStatus =
+  'open' | 'answered' | 'withdrawn' | 'closed';
+
+/** Option ids of every `approval` question; the server sets the options itself. */
+export const HARNESS_OWNER_APPROVAL_OPTION_IDS = {
+  approve: 'approve',
+  refuse: 'refuse',
+} as const;
+
+/** One choice the app offers. */
+export interface HarnessOwnerQuestionOption {
+  /** Lower case letters, digits, `-` and `_`; unique in the question. */
+  id: string;
+  label: string;
+  description?: string | null;
+}
+
+/** What the owner answered: a choice, own words, or a choice with a note. */
+export interface HarnessOwnerAnswer {
+  /** Null when the owner answered only in their own words. */
+  optionId: string | null;
+  optionLabel: string | null;
+  text: string | null;
+  answeredAt: string;
+}
+
+/** One question as the AI app sees it. */
+export interface HarnessOwnerQuestion {
+  questionId: string;
+  /** False for a decision taken from another job of the same step. */
+  mine: boolean;
+  kind: HarnessOwnerQuestionKind;
+  status: HarnessOwnerQuestionStatus;
+  question: string;
+  reason: string;
+  options: HarnessOwnerQuestionOption[];
+  recommendedOptionId: string | null;
+  recommendationReason: string | null;
+  answer: HarnessOwnerAnswer | null;
+  askedAt: string;
+}
+
+/** Body of `POST .../harness/nodes/:leaseId/questions` (`askProjectOwner`). */
+export interface HarnessAskOwnerRequest {
+  /** Default `decision`. */
+  kind?: HarnessOwnerQuestionKind;
+  /** One question in plain words, understandable without the chat of the app. */
+  question: string;
+  /** Why the app asks and what depends on the answer. */
+  reason: string;
+  /** 0 or 2-6 choices; not allowed for `approval`. Own words are always possible. */
+  options?: HarnessOwnerQuestionOption[];
+  recommendedOptionId?: string | null;
+  recommendationReason?: string | null;
+}
+
+/** Answer of `askProjectOwner`. */
+export interface HarnessAskOwnerResult {
+  question: HarnessOwnerQuestion;
+  /** True when the same question was asked in this run before; it may be answered already. */
+  existing: boolean;
+}
+
+/** Body of `POST .../harness/nodes/:leaseId/questions/wait` (`waitForOwnerAnswers`). */
+export interface HarnessWaitForAnswersRequest {
+  /** 0-55, default 50. 0 returns at once. */
+  timeoutSeconds?: number;
+}
+
+/**
+ * Answer of `waitForOwnerAnswers`. It returns at once when an answer was not
+ * delivered yet or no question is open, else when the next answer comes, else
+ * after the timeout. Each call also keeps the job alive.
+ */
+export interface HarnessWaitForAnswersResult {
+  /** Every question of the job (and earlier decisions of the step), oldest first. */
+  questions: HarnessOwnerQuestion[];
+  /** Questions of this job that wait for an answer. */
+  openCount: number;
+  timedOut: boolean;
+}
+
+/** Body of `POST .../questions/:questionId/withdraw` (`withdrawOwnerQuestion`). */
+export interface HarnessWithdrawQuestionRequest {
+  /** Why the answer is not needed any more. */
+  reason: string;
+}
+
+/** Answer of `withdrawOwnerQuestion`. */
+export interface HarnessWithdrawQuestionResult {
+  question: HarnessOwnerQuestion;
 }
 
 /**

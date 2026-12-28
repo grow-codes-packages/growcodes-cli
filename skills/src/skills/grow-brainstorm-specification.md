@@ -17,8 +17,9 @@ throughout.
   their idea.
 - When `grow_project_status` shows an early project, or a step's output looks generic because the
   specification is short.
-- Not inside a claimed lease: a node's instructions define its task. Finish or release the lease
-  first.
+- In this chat, with the user who describes the project here, while no step runs.
+- Not inside a claimed job: its instructions define the task. A question that comes up there goes to the
+  owner through `grow_ask_owner`, never into this chat ({{skill:grow-safety}}).
 
 ## 1. Review
 
