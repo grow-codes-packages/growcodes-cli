@@ -5,6 +5,7 @@ import {
   authorizedFetch,
   bridgeTransports,
   normalizeMcpUrl,
+  sessionFetch,
   type MessageTransport,
 } from '../mcp-proxy.js';
 import type { CommandDef } from './types.js';
@@ -29,9 +30,17 @@ export const mcpCommands: CommandDef[] = [
           import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
         ]);
       const local = new StdioServerTransport() as unknown as MessageTransport;
-      const remote = new StreamableHTTPClientTransport(new URL(url), {
-        fetch: authorizedFetch(ctx.session, ctx.rt.fetch),
-      }) as unknown as MessageTransport;
+      const remote: MessageTransport = new StreamableHTTPClientTransport(
+        new URL(url),
+        {
+          fetch: sessionFetch(authorizedFetch(ctx.session, ctx.rt.fetch), () =>
+            remote.send({
+              jsonrpc: '2.0',
+              method: 'notifications/initialized',
+            }),
+          ),
+        },
+      ) as unknown as MessageTransport;
       await bridgeTransports(
         local,
         remote,

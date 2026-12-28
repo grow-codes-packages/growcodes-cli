@@ -6,6 +6,12 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Fixed
+
+- `growcodes mcp` opens a new session by itself when the Grow server no longer knows the old one, for
+  example after a release of Grow, and repeats the message that was refused (GRO-3340). Before, every
+  later call of that agent failed with "Session not found" until its app was started again.
+
 ## [0.9.2] - 2026-12-27
 
 ### Changed
