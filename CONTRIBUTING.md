@@ -79,8 +79,9 @@ Releases are cut from `main` by a maintainer:
 2. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. The `release` workflow checks that the tag equals the package version, runs the tests, packs the
    tarball and writes `SHA256SUMS`, then:
-   - publishes `@grow-codes/cli` to npm with provenance (organization secret `NPM_TOKEN`; skipped
-     with a warning when it is not available),
+   - publishes `@grow-codes/cli` to npm with provenance: as a trusted publisher when the variable
+     `NPM_TRUSTED_PUBLISHING` is `true`, else with the organization secret `NPM_TOKEN` (npm stops
+     accepting it on 2027-02-28); skipped with a warning when neither is available,
    - creates the GitHub release `vX.Y.Z` with the tarball, `SHA256SUMS`, `latest.txt`, both
      installers and the Homebrew/Scoop manifests,
    - uploads `cli/X.Y.Z/…`, then `cli/install.sh`, `cli/install.ps1` and `cli/latest.txt` to
