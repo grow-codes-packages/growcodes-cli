@@ -6,6 +6,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-28
+
 ### Fixed
 
 - Waiting for work survives a restart of Grow, for example a release (GRO-3389). `workflow wait --loop`
