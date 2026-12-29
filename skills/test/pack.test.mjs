@@ -793,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 62);
+    assert.equal(source.tools.tools.length, 67);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -974,7 +974,7 @@ describe('memory, comments and pictures of a feature (GRO-3412)', () => {
 
   it('the five tools are in the snapshot and used, and the CLI has the commands', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-8, -3), NEW_TOOLS);
+    for (const name of NEW_TOOLS) assert.ok(names.includes(name), name);
     const all = source.skills.map((entry) => entry.body).join('\n');
     for (const name of NEW_TOOLS)
       assert.ok(all.includes(`\`${name}\``), `${name} is used`);
@@ -1010,6 +1010,40 @@ describe('memory, comments and pictures of a feature (GRO-3412)', () => {
   });
 });
 
+describe('files of a feature (GRO-3447)', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+  const FILE_TOOLS = [
+    'grow_list_feature_files',
+    'grow_attach_feature_file',
+    'grow_read_feature_file',
+    'grow_save_feature_file',
+    'grow_remove_feature_file',
+  ];
+
+  it('the five tools are in the snapshot next to the picture tools and used', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    const start = names.indexOf('grow_view_feature_image') + 1;
+    assert.deepEqual(names.slice(start, start + 5), FILE_TOOLS);
+    for (const name of ['grow-implement-code', 'grow-project-basics'])
+      for (const tool of FILE_TOOLS)
+        assert.ok(skill(name).body.includes(`\`${tool}\``), `${name}: ${tool}`);
+  });
+
+  it('agents read the files first, and a file never replaces a picture', () => {
+    const code = flat(skill('grow-implement-code').body);
+    const read = code.indexOf('`grow_read_feature_file`');
+    assert.ok(read >= 0 && read < code.indexOf('## 2. Change files'));
+    assert.match(code, /`otherFiles`/);
+    assert.match(code, /at most 100 MB each/);
+    assert.match(code, /only a picture counts as proof/);
+    assert.match(code, /`grow_list_feature_files` before you repeat it/);
+    assert.match(
+      flat(skill('grow-safety').body),
+      /files attached to them, tickets/,
+    );
+  });
+});
+
 describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes listen', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
   const NEW_TOOLS = [
@@ -1021,7 +1055,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-15, -11), NEW_TOOLS);
+    assert.deepEqual(names.slice(-20, -16), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);
