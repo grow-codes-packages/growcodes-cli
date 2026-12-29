@@ -6,6 +6,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
 ### Added
 
 - `workflow heartbeat <leaseId> … --loop`: one silent command keeps the jobs of a project alive, so an AI app
