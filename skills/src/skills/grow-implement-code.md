@@ -86,7 +86,9 @@ A feature is `done` only when you saw it work in the running app. Give the proje
    - `browserSessionId`: the current page of an open stack browser session.
    - CLI: `growcodes features attach <featureId> --path <file> [--service <name>] --description <text>`
      (update the CLI if it does not know the command).
-4. Give each its own `description`: page, role, state, width and result.
+4. Give each its own `description`: one short line with what you did and what you saw, for this feature only, for
+   example "Set the priority to High and reloaded: the badge shows High." Add the role, state or width when the
+   pictures differ in it. One sentence for many features is no proof.
 5. Then set the status with `grow_update_feature` (`status: "done"`). Without a picture use `working`.
 
 PNG, JPEG or WebP, at most 5 MB, at most 60 files per feature. `grow_list_feature_images` shows what is

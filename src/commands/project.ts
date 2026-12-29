@@ -566,7 +566,7 @@ export const projectCommands: CommandDef[] = [
       description: {
         type: 'string',
         description:
-          'What this picture shows: page, role, state, width and result',
+          'What you did and what you saw, one short line for this feature only',
       },
     },
     async run(ctx) {

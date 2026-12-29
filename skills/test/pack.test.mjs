@@ -992,6 +992,9 @@ describe('memory, comments and pictures of a feature (GRO-3412)', () => {
     assert.match(code, /each important screen or state/);
     assert.match(code, /\*\*one call per picture\*\*/);
     assert.match(code, /at most 60 files per feature/);
+    // Wording of the platform (GRO-3425): proof says what was done and seen.
+    assert.match(code, /one short line with what you did and what you saw/);
+    assert.match(code, /One sentence for many features is no proof/);
     assert.match(code, /`feature_memory_conflict`: nothing was saved/);
     assert.match(code, /No passwords, keys, tokens or customer data/);
     const loop = skill('grow-work-next-step').body;

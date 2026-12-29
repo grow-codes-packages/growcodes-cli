@@ -327,7 +327,7 @@ growcodes features memory <featureId> > memory.md          # the text; its versi
 growcodes features memory <featureId> --set-file memory.md --base-version 3
 growcodes features comments <featureId> --limit 20         # newest first; --cursor for older ones
 growcodes features comment <featureId> --body-file notes.md
-growcodes features attach <featureId> --path .grow-workspace/tmp/login-phone.png --description "Login, phone"
+growcodes features attach <featureId> --path .grow-workspace/tmp/login-phone.png --description "Signed in as admin on a phone: the dashboard opens"
 growcodes features image <featureId> <attachmentId> --out login.webp
 ```
 
