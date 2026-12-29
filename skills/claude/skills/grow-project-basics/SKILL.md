@@ -3,7 +3,7 @@ name: grow-project-basics
 description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.11.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
@@ -48,17 +48,19 @@ projects and scopes this connection may use, and the access status. If access is
 
 ## 3. Read project context (read-only)
 
-| Need                                                    | Tool                                     | CLI                                                 |
-| ------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
-| Product specification                                   | `grow_get_specification`                 | `growcodes spec get`                                |
-| How complete the specification is (score, gaps)         | `grow_review_specification`              | `growcodes spec review`                             |
-| Features and their specs                                | `grow_list_features`, `grow_get_feature` | `growcodes features`, `growcodes features get <id>` |
-| Plan entities (roles, dashboards, pages, services, ...) | `grow_get_plan`                          | `growcodes plan <entity>`                           |
-| Saved System Design                                     | `grow_get_system_design`                 |                                                     |
-| Database schema design                                  | `grow_get_database_schema`               |                                                     |
-| Implementation tickets                                  | `grow_list_tickets`                      |                                                     |
-| Workflows and runs                                      | `grow_list_workflows`, `grow_get_run`    | `growcodes workflow list`, `growcodes workflow run` |
-| Running and recent runs                                 | `grow_list_runs`                         | `growcodes workflow runs --active`                  |
+| Need                                                    | Tool                                                    | CLI                                                 |
+| ------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------- |
+| Product specification                                   | `grow_get_specification`                                | `growcodes spec get`                                |
+| How complete the specification is (score, gaps)         | `grow_review_specification`                             | `growcodes spec review`                             |
+| Features and their specs                                | `grow_list_features`, `grow_get_feature`                | `growcodes features`, `growcodes features get <id>` |
+| Memory, comments and pictures of a feature              | `grow_get_feature_context`                              |                                                     |
+| Older comments, one picture as an image                 | `grow_list_feature_comments`, `grow_view_feature_image` |                                                     |
+| Plan entities (roles, dashboards, pages, services, ...) | `grow_get_plan`                                         | `growcodes plan <entity>`                           |
+| Saved System Design                                     | `grow_get_system_design`                                |                                                     |
+| Database schema design                                  | `grow_get_database_schema`                              |                                                     |
+| Implementation tickets                                  | `grow_list_tickets`                                     |                                                     |
+| Workflows and runs                                      | `grow_list_workflows`, `grow_get_run`                   | `growcodes workflow list`, `growcodes workflow run` |
+| Running and recent runs                                 | `grow_list_runs`                                        | `growcodes workflow runs --active`                  |
 
 Read only what the task needs; lists can be large, so use filters and pagination when the tool offers them.
 
@@ -69,8 +71,11 @@ Read only what the task needs; lists can be large, so use filters and pagination
 - `grow_create_feature`, `grow_update_feature` (`growcodes features create`, `growcodes features update`): features are page capabilities with testable specs.
   Each spec states a trigger or condition and an observable result. Never invent limits, prices or
   numbers the specification does not give; write them as configurable instead.
-- `grow_attach_feature_image` (`growcodes features attach`): attach the picture that proves a feature
-  works before you set it to `done` (see the `grow-implement-code` skill).
+- `grow_attach_feature_image` (`growcodes features attach`): attach pictures of each important screen or
+  state of a feature, one call per picture, before you set it to `done` (see the `grow-implement-code` skill).
+- `grow_update_feature_memory`, `grow_add_feature_comment`: after work on a feature, bring its lasting
+  knowledge up to date and say what you did and checked (see the `grow-implement-code` skill). Read
+  `grow_get_feature_context` before you start.
 - `grow_update_logo` (`growcodes logo set <file>`): PNG, SVG or WebP, base64, at most 2 MB.
 - Before planning or starting steps, call `grow_review_specification`; when its `level` is `empty`
   or `thin`, brainstorm with the user first (the `grow-brainstorm-specification` skill).

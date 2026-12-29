@@ -174,7 +174,7 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 | Area              | Commands                                                                                                                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Account           | `login`, `logout`, `whoami`, `use <projectId>`, `config show\|set\|unset`                                                                                                           |
-| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update\|attach]`, `plan <entity>`, `logo set <file>`                                                         |
+| Project           | `projects`, `status`, `spec get\|set\|review`, `features [get\|create\|update\|attach\|context\|memory\|comments\|comment\|image]`, `plan <entity>`, `logo set <file>`              |
 | Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                                                                 |
 | Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                                                   |
 | Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                                                  |
@@ -318,6 +318,29 @@ Give no choice or 2 to 6; the owner can always answer in their own words. `--fil
 same as JSON, with descriptions of the choices. `workflow answers` waits up to 50 s (`--timeout 0-55`; 0 does
 not wait); with `--loop` it also goes on by itself when Grow restarts. A job with an open question cannot be submitted (`owner_answer_pending`). Never ask for passwords,
 keys or tokens. These commands need a Grow release that has the questions.
+
+### Memory, comments and pictures of a feature
+
+```sh
+growcodes features context <featureId>                     # memory, newest comments, list of pictures
+growcodes features memory <featureId> > memory.md          # the text; its version is on stderr
+growcodes features memory <featureId> --set-file memory.md --base-version 3
+growcodes features comments <featureId> --limit 20         # newest first; --cursor for older ones
+growcodes features comment <featureId> --body-file notes.md
+growcodes features attach <featureId> --path .grow-workspace/tmp/login-phone.png --description "Signed in as admin on a phone: the dashboard opens"
+growcodes features image <featureId> <attachmentId> --out login.webp
+```
+
+The memory is one Markdown text (at most 20,000 characters) for lasting knowledge: decisions, how it works,
+traps. `--set-file` replaces the whole text and names the version it is based on (0 when nothing was saved
+yet). When somebody else saved in between, nothing is saved and the error code is `feature_memory_conflict`:
+read the memory again, merge and save with its version. An empty text clears it and needs `--yes`. Comments
+(at most 10,000 characters) show the name of the connected app.
+
+A feature can hold 60 files: attach a picture of each important screen or state, one call per picture.
+`features image` saves a picture in a size an AI model can see. A high page comes as up to 4 files from top to
+bottom (`login-1.webp`, `login-2.webp`, …), and the extension follows the type of the picture. These commands
+need a Grow release that has feature memory and comments.
 
 ### Runs, listening for work and the specification review
 
