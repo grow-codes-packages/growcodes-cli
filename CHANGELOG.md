@@ -6,6 +6,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Added
+
+- `memory list`, `memory get`, `memory create`, `memory update` and `memory delete` let people and agents
+  share project notes, images and videos. Edits and deletions check the version that was read. These
+  commands need a Grow release with Project Memory (GRO-3496).
+- Skills pack 1.13.0 teaches connected agents to read, save and safely update shared Project Memory.
+
 ## [0.10.0] - 2026-12-29
 
 ### Added

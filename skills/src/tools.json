@@ -1,6 +1,6 @@
 {
   "$comment": "Snapshot of the public Grow MCP surface and the growcodes CLI commands that the skills may reference. cli maps a command to its subcommands: [] = no subcommands (positional arguments allowed), \"\" in the list = the bare command is valid too. schemaVersion must equal ../VERSION: the pack is released with the same version as the MCP tool schemas.",
-  "schemaVersion": "1.12.0",
+  "schemaVersion": "1.13.0",
   "tools": [
     {
       "name": "grow_prepare_harness",
@@ -263,6 +263,27 @@
       "group": "project"
     },
     {
+      "name": "grow_list_project_memories",
+      "group": "project"
+    },
+    {
+      "name": "grow_get_project_memory",
+      "group": "project"
+    },
+    {
+      "name": "grow_create_project_memory",
+      "group": "project"
+    },
+    {
+      "name": "grow_update_project_memory",
+      "group": "project"
+    },
+    {
+      "name": "grow_delete_project_memory",
+      "group": "project",
+      "destructive": true
+    },
+    {
       "name": "grow_ask_owner",
       "group": "leases"
     },
@@ -359,6 +380,7 @@
     "connect": ["claude", "codex", "antigravity"],
     "setup": [],
     "doctor": [],
-    "update": []
+    "update": [],
+    "memory": ["list", "get", "create", "update", "delete"]
   }
 }

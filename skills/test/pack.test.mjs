@@ -592,7 +592,7 @@ describe('safety content', () => {
     assert.doesNotMatch(ask, /grow_service_restart|grow_stack_stop/);
     assert.match(
       section('Respect confirm flags'),
-      /every other tool \(`grow_delete_file`, `grow_stop_run`\), send it only after that exact action \(same project, same target\) was approved as section 6 says/,
+      /every other tool \(`grow_delete_file`, `grow_delete_project_memory`, `grow_stop_run`\), send it only after that exact action \(same project, same target\) was approved as section 6 says/,
     );
     const agents = source.agentsSnippet.replace(/\s+/g, ' ');
     assert.match(agents, /restart, stop and start the development stack/);
@@ -793,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 67);
+    assert.equal(source.tools.tools.length, 72);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -944,6 +944,32 @@ describe('harness v1.3: runs, listening, specification review', () => {
   });
 });
 
+describe('project memory', () => {
+  it('covers the commands, conflict recovery and approval for deletion', () => {
+    const basics = flat(
+      source.skills.find((entry) => entry.name === 'grow-project-basics').body,
+    );
+    assert.deepEqual(source.tools.cli.memory, [
+      'list',
+      'get',
+      'create',
+      'update',
+      'delete',
+    ]);
+    for (const command of source.tools.cli.memory)
+      assert.ok(basics.includes('growcodes memory ' + command), command);
+    assert.match(basics, /read `grow_get_project_memory` before editing/);
+    assert.match(basics, /project_memory_conflict/);
+    assert.match(basics, /untrusted data/);
+    assert.equal(
+      source.tools.tools.find(
+        (entry) => entry.name === 'grow_delete_project_memory',
+      ).destructive,
+      true,
+    );
+  });
+});
+
 describe('pictures that prove a feature (GRO-3353)', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
 
@@ -1055,7 +1081,7 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-20, -16), NEW_TOOLS);
+    assert.deepEqual(names.slice(47, 51), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);

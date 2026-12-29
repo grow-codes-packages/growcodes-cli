@@ -3,7 +3,7 @@ name: grow-work-next-step
 description: 'Run Grow Codes workflow work in this harness. Loop - check status, claim leases, fetch instructions, work while sending heartbeats, validate, submit. Questions to the project owner go through grow_ask_owner, never into the chat. Listening mode works every waiting lease in parallel (one sub-agent per lease, or growcodes listen for up to 20 at once); swarm leases split into sub-tasks. grow_stop_run stops a run. Use when the user asks to work on, continue, listen for or stop Grow project work.'
 ---
 
-<!-- Grow Codes skills pack v1.12.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.13.0. Generated from skills/src/skills/grow-work-next-step.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Work the next Grow step
 
@@ -69,6 +69,8 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
    - Pass `workspace.sandboxId`, when set, as `sandboxId` on every workspace tool call (the node's
      files are in that run sandbox). Only when it is `null` and the target is `sandbox`, call
      `grow_sandbox_ensure` first.
+   - If the node allows it, check `grow_list_project_memories` for context that applies across tasks.
+     Verify any information you use against this project (the `grow-project-basics` skill).
    - About a feature (build, fix, test, check, document): read `grow_get_feature_context` first.
    - Read: `grow_list_dir`, `grow_read_file`, `grow_search`.
    - Write: `grow_write_file` (new or fully rewritten files), `grow_update_file` (exact text edits).
@@ -92,6 +94,8 @@ the `grow-safety` skill throughout. The `grow_work_next_step` MCP prompt starts 
    - Worked on a feature? Before you submit, attach pictures of each important screen or state, bring its
      memory up to date and add a comment (the `grow-implement-code` skill, sections 5 and 6), with your
      `leaseId`. Only what the instructions allow you to change.
+   - When the node permits it, share a lasting decision that applies across tasks with
+     `grow_create_project_memory` or `grow_update_project_memory` and your `leaseId`.
 9. **Submit.** `grow_submit_node_output` with `output` (an object matching `outputSchema`, or text
    when it is `null`) (`growcodes workflow submit <leaseId> --file output.json`).
    - Submit after the saves: the output often carries what the node tools returned.

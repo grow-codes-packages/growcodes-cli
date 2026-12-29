@@ -812,9 +812,21 @@ describe('signs of work', () => {
       `${P}.work`,
     ]);
     expect(
+      await notesAfter([
+        'memory',
+        'create',
+        '--content',
+        'note',
+        '--lease-id',
+        'L1',
+      ]),
+    ).toEqual(['L1.work']);
+    expect(await notesAfter(['memory', 'get', 'm1'])).toEqual([`${P}.work`]);
+    expect(
       await notesAfter(['workflow', 'heartbeat', 'L1', '--message', 'x']),
     ).toEqual(['L1.work']);
     for (const argv of [
+      ['memory', 'list'],
       ['workflow', 'heartbeat', 'L1'],
       ['workflow', 'nodes'],
       ['workflow', 'held'],
