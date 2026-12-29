@@ -69,7 +69,7 @@ const FEATURE_KEYS = [
  *
  * @param ctx - Command context.
  */
-async function projectPath(ctx: CommandContext): Promise<string> {
+export async function projectPath(ctx: CommandContext): Promise<string> {
   return `projects/${seg(await ctx.projectId())}`;
 }
 
@@ -537,12 +537,13 @@ export const projectCommands: CommandDef[] = [
   },
   {
     path: ['features', 'attach'],
-    summary: 'Attach a picture to a feature as proof that it works',
+    summary: 'Attach one picture to a feature as proof that it works',
     usage:
       'features attach <featureId> (--path <file> [--service <name>] | --browser-session <id>) [--description <text>]',
     details:
       'The picture is a file in the project sandbox (or, with --service, in a stack service), not on this\n' +
-      'computer: Grow reads it there. PNG, JPEG or WebP, at most 5 MB, at most 20 files per feature.',
+      'computer: Grow reads it there. PNG, JPEG or WebP, at most 5 MB, at most 60 files per feature.\n' +
+      'Call it once per picture: each important screen or state, wide and narrow, each with its description.',
     maxArgs: 1,
     flags: {
       path: {
@@ -564,7 +565,8 @@ export const projectCommands: CommandDef[] = [
       },
       description: {
         type: 'string',
-        description: 'What the picture proves: page, role and result',
+        description:
+          'What you did and what you saw, one short line for this feature only',
       },
     },
     async run(ctx) {

@@ -53,6 +53,26 @@
     },
     {
       "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}/context"
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/{projectId}/features/{featureId}/memory"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}/comments"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/features/{featureId}/comments"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}/images/{attachmentId}/view"
+    },
+    {
+      "method": "GET",
       "path": "/projects/{projectId}/plan/{entity}"
     },
     {
@@ -264,6 +284,26 @@
     {
       "method": "POST",
       "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions/{questionId}/withdraw"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}/context"
+    },
+    {
+      "method": "PUT",
+      "path": "/projects/{projectId}/features/{featureId}/memory"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}/comments"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/features/{featureId}/comments"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/features/{featureId}/images/{attachmentId}/view"
     }
   ]
 }

@@ -7,6 +7,7 @@ import { authCommands } from './auth.js';
 import { configCommands } from './config.js';
 import { connectCommands } from './connect.js';
 import { doctorCommands } from './doctor.js';
+import { featureNoteCommands } from './feature-notes.js';
 import { listenCommands } from './listen.js';
 import { mcpCommands } from './mcp.js';
 import { projectCommands } from './project.js';
@@ -23,6 +24,7 @@ import { workspaceCommands } from './workspace.js';
 export const COMMANDS: readonly CommandDef[] = [
   ...authCommands,
   ...projectCommands,
+  ...featureNoteCommands,
   ...stackCommands,
   ...workspaceCommands,
   ...workflowCommands,

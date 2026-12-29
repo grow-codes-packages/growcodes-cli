@@ -26,9 +26,21 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
   `grow_list_feature_images` and `grow_remove_feature_image`.
 - Skills pack 1.10.0: the rule for questions to the project owner and the tools `grow_ask_owner`,
   `grow_get_owner_answers` and `grow_withdraw_owner_question` (GRO-3384).
+- `features context`, `features memory`, `features comments` and `features comment`: read what people and AI
+  agents know about a feature, keep its memory up to date and add comments (GRO-3412). A save of the memory
+  names the version it is based on, so nobody overwrites the text of somebody else. They need a Grow release
+  that has feature memory and comments.
+- `features image <featureId> <attachmentId> --out <path>` saves a picture of a feature as a file that an AI
+  app can look at (GRO-3412). A high page comes as up to 4 files.
+- Skills pack 1.11.0: agents read the memory, comments and pictures of a feature first, attach a picture of
+  each important screen or state, and leave notes at the end. New tools: `grow_view_feature_image`,
+  `grow_get_feature_context`, `grow_update_feature_memory`, `grow_list_feature_comments` and
+  `grow_add_feature_comment` (GRO-3412).
 
 ### Changed
 
+- A feature can hold 60 files instead of 20 (GRO-3412); the help of `features attach` says so and asks for one
+  call per picture.
 - Agents of `growcodes listen` ask the project owner in the User Panel, for decisions and approvals, and never
   in their own chat (GRO-3384). The question tool of Claude Code is off for them, also with `--agent-args`.
 - A `growcodes listen` job that waits for the owner's answer is shown as such and takes no slot. When its agent

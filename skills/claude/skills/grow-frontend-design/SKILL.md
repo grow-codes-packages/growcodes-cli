@@ -3,7 +3,7 @@ name: grow-frontend-design
 description: "Design rules that make a Grow Codes project's frontend look deliberate, not templated - ground the look in the project's subject and Design settings, lock the tokens in DESIGN.md, theme only the selected UI framework and icon pack, follow page patterns for dashboards, tables, forms, settings, auth and landing pages, and review screenshots at 1440, 768 and 390 px with a scored rubric. Use when a node's skillHint is grow-frontend-design or the user asks to improve a project's UI."
 ---
 
-<!-- Grow Codes skills pack v1.10.0. Generated from skills/src/skills/grow-frontend-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.11.0. Generated from skills/src/skills/grow-frontend-design.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow frontend design
 
@@ -219,7 +219,8 @@ or a dev server started with `grow_exec`; never against User Panel or another Gr
 5. **Fix loop:** list findings (route, viewport, criterion, concrete detail, fix); fix at the highest level
    first (DESIGN.md and theme, then shared component, then page); re-shoot the affected routes; at most 2
    rounds. Report the scores, the screenshots and any open findings in the output the node's `outputSchema`
-   asks for.
+   asks for. When the route belongs to a feature, attach its final pictures (wide and narrow, each important
+   state) to the feature (the `grow-implement-code` skill, section 5).
 
 ## 9. Writing
 
