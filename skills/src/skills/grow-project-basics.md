@@ -54,6 +54,8 @@ projects and scopes this connection may use, and the access status. If access is
 | Features and their specs                                | `grow_list_features`, `grow_get_feature`                | `growcodes features`, `growcodes features get <id>` |
 | Memory, comments and pictures of a feature              | `grow_get_feature_context`                              |                                                     |
 | Older comments, one picture as an image                 | `grow_list_feature_comments`, `grow_view_feature_image` |                                                     |
+| All files of a feature, the text of one                 | `grow_list_feature_files`, `grow_read_feature_file`     |                                                     |
+| A PDF, zip, video or other file in the workspace        | `grow_save_feature_file`                                |                                                     |
 | Plan entities (roles, dashboards, pages, services, ...) | `grow_get_plan`                                         | `growcodes plan <entity>`                           |
 | Saved System Design                                     | `grow_get_system_design`                                |                                                     |
 | Database schema design                                  | `grow_get_database_schema`                              |                                                     |
@@ -72,6 +74,8 @@ Read only what the task needs; lists can be large, so use filters and pagination
   numbers the specification does not give; write them as configurable instead.
 - `grow_attach_feature_image` (`growcodes features attach`): attach pictures of each important screen or
   state of a feature, one call per picture, before you set it to `done` (see {{skill:grow-implement-code}}).
+- `grow_attach_feature_file`: attach any other file up to 100 MB from the sandbox or a stack service, for example
+  a report or a recording. `grow_remove_feature_file` removes only files this connection added.
 - `grow_update_feature_memory`, `grow_add_feature_comment`: after work on a feature, bring its lasting
   knowledge up to date and say what you did and checked (see {{skill:grow-implement-code}}). Read
   `grow_get_feature_context` before you start.

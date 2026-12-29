@@ -35,4 +35,4 @@ audit log (User Panel, Account, Audit log), and you can revoke the connection at
 Requires a Grow Codes plan with Grow Connect and acceptance of the
 [Connected AI Harness Terms](https://grow.codes/legal/connected-ai-harness-terms). Privacy policy: https://grow.codes/privacy.
 
-Skills pack v1.11.0.
+Skills pack v1.12.0.

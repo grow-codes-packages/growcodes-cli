@@ -36,6 +36,9 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
   each important screen or state, and leave notes at the end. New tools: `grow_view_feature_image`,
   `grow_get_feature_context`, `grow_update_feature_memory`, `grow_list_feature_comments` and
   `grow_add_feature_comment` (GRO-3412).
+- Skills pack 1.12.0: agents read the documents, videos and other files of a feature and can attach files up to
+  100 MB. New tools: `grow_list_feature_files`, `grow_attach_feature_file`, `grow_read_feature_file`,
+  `grow_save_feature_file` and `grow_remove_feature_file` (GRO-3447). They need a Grow release that has them.
 
 ### Changed
 
