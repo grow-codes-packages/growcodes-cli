@@ -8,6 +8,13 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ### Added
 
+- `workflow heartbeat <leaseId> … --loop`: one silent command keeps the jobs of a project alive, so an AI app
+  needs no timer for each life signal (GRO-3415). It ends by itself when the jobs end, when the app that started
+  it is gone, and after 30 minutes without a sign of work.
+- `workflow heartbeat` takes several jobs, and progress for the User Panel with `--message` and
+  `--progress-file` (GRO-3421). Before, no CLI command could send the sub-steps of a dashboard.
+- `workflow held`: the jobs this connection holds now, in all projects, for a new chat that goes on with them
+  (GRO-3415).
 - `features attach <featureId> --path <file> [--service <name>]` attaches a picture to a feature as proof
   that it works (GRO-3353). Grow reads the picture from the sandbox or the stack service, or takes the
   current page of a stack browser session (`--browser-session <id>`), so no image data passes through the
@@ -49,6 +56,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
   `"connected": false` with `--json`), and a cut-off `grow_get_owner_answers` tells the agent to call it again.
 - `growcodes listen` keeps a job whose agent ended while Grow restarts. It gave the job up after 2 seconds, and
   could start the agent of a waiting job again without the answer when a proxy answered 404.
+- A call refused with HTTP 429 shows the reason the server gives, for example that Grow could not check the limits
+  and no limit was reached, instead of only "Rate limited" (GRO-3407).
 
 ## [0.9.4] - 2026-12-28
 

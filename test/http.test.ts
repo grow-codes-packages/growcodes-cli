@@ -111,8 +111,26 @@ describe('error bodies', () => {
       httpError(403, { error: { code: 'harness_session_limit', message: 'x' } })
         .message,
     ).toMatch(/Too many harness sessions/);
-    expect(httpError(429, {}, '30').message).toMatch(/retry after 30/);
     expect(httpError(500, {}).exitCode).toBe(1);
+  });
+
+  it('a 429 shows what the server says and when to try again', () => {
+    const said = (message: string, retryAfter?: string) =>
+      httpError(429, { error: { code: 'c', message } }, retryAfter).message;
+    const unavailable =
+      'Grow could not check the limits in time. No limit was reached. Please try again in 1 second.';
+    expect(said(unavailable, '1')).toBe(unavailable);
+    expect(said('Too many waits at once.', '30')).toBe(
+      'Too many waits at once; retry after 30 s',
+    );
+    expect(said('Too many waits at once.')).toBe('Too many waits at once.');
+    expect(httpError(429, {}, '30').message).toBe(
+      'Rate limited; retry after 30 s',
+    );
+    expect(httpError(429, '<html>busy</html>').message).toBe('Rate limited');
+    expect(
+      httpError(429, { code: 'limit_check_unavailable', message: 'x' }, '1'),
+    ).toMatchObject({ code: 'limit_check_unavailable', retryAfterMs: 1000 });
   });
 
   it('keeps validation details and redacts tokens from messages', () => {

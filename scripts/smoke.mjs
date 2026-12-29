@@ -243,5 +243,87 @@ setInterval(() => {}, 1000);`,
   server.closeAllConnections();
   server.close();
 }
+
+/**
+ * `workflow heartbeat --loop` keeps a job alive, sends a changed progress file
+ * and does not outlive the app that started it (GRO-3415).
+ */
+async function loopEndsWithItsApp() {
+  const calls = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      const sent = body ? JSON.parse(body) : {};
+      calls.push({ url: req.url, sent });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: sent.leaseIds ?? [], lost: [] }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const file = path.join(home, 'progress.json');
+  const [cmd, pre] = explicit
+    ? [explicit, []]
+    : [process.execPath, [path.join(root, 'bin', 'growcodes.js')]];
+  const shell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
+  const args = ['workflow', 'heartbeat', 'L1', '--loop', '--interval', '10'];
+  // Stands in for the AI app.
+  const app = spawn(
+    process.execPath,
+    [
+      '-e',
+      `const [cmd, args, shell] = JSON.parse(process.argv[1]);
+const c = require('node:child_process').spawn(shell ? '"' + cmd + '"' : cmd, args, { shell, stdio: ['ignore', 'inherit', 'inherit'] });
+console.log('pid ' + c.pid);
+setInterval(() => {}, 1000);`,
+      JSON.stringify([
+        cmd,
+        [...pre, ...args, '--project', 'p1', '--progress-file', file],
+        shell,
+      ]),
+    ],
+    {
+      env: {
+        ...env,
+        GROWCODES_TOKEN: 'smoke-not-a-real-token',
+        GROWCODES_API_URL: `http://127.0.0.1:${server.address().port}`,
+      },
+      cwd: home,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let said = '';
+  app.stdout.on('data', (chunk) => (said += chunk));
+  app.stderr.on('data', (chunk) => (said += chunk));
+  const signals = () =>
+    calls.filter(({ url }) => url.endsWith('/heartbeat-batch')).length;
+  check(
+    await until(() => signals() >= 1, 20_000),
+    'heartbeat --loop sends a life signal',
+    { calls, said },
+  );
+  fs.writeFileSync(file, '{"message":"Smoke"}');
+  check(
+    await until(
+      () => calls.some(({ sent }) => sent.progress?.message === 'Smoke'),
+      10_000,
+    ),
+    'heartbeat --loop sends a changed progress file',
+    { calls, said },
+  );
+  check(
+    await until(() => signals() >= 3, 40_000),
+    'heartbeat --loop goes on while its app runs',
+    { calls, said },
+  );
+  const pid = Number(/pid (\d+)/.exec(said)?.[1]);
+  app.kill('SIGKILL');
+  const ended = await until(() => !alive(pid), 20_000);
+  if (!ended) process.kill(pid, 'SIGKILL');
+  check(ended, 'heartbeat --loop ends after its app was killed', { said });
+  server.closeAllConnections();
+  server.close();
+}
 await proxyEndsWithItsApp();
+await loopEndsWithItsApp();
 process.stdout.write('smoke: all checks passed\n');

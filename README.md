@@ -178,13 +178,13 @@ Guides on the website: [Bring your own AI](https://grow.codes/docs/byo-ai) ·
 | Stack             | `stack status\|start\|stop`, `services [restart]`, `logs <service>`                                                                                                                 |
 | Stack VM (no SSH) | `stack-vm get\|put\|update-service-file\|rm\|tree\|search\|exec\|git <service> …`                                                                                                   |
 | Sandbox           | `workspace ensure\|get\|put\|patch\|rm\|tree\|search\|exec\|git …`                                                                                                                  |
-| Workflows         | `listen`, `workflow list\|start\|run\|runs\|stop\|wait`, `workflow nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool\|subtasks\|ask\|answers\|withdraw` |
+| Workflows         | `listen`, plus `workflow list\|start\|run\|runs\|stop\|wait\|held\|nodes\|next\|claim\|instructions\|heartbeat\|submit\|fail\|release\|call-tool\|subtasks\|ask\|answers\|withdraw` |
 | Harnesses         | `setup`, `mcp` (stdio proxy to the Grow MCP server), `connect claude\|codex\|antigravity`                                                                                           |
 | Maintenance       | `doctor`, `update`                                                                                                                                                                  |
 
 When a claimed workflow step needs a stopped development stack, Grow starts it automatically.
 The connected app needs the `stack:lifecycle` scope and the user needs permission to start the
-stack. Keep the lease heartbeat running while you wait. The CLI waits up to 25 minutes
+stack. Keep the life signals running while you wait ([one command](#keep-claimed-jobs-alive)). The CLI waits up to 25 minutes
 for service work that explicitly reports a pending start. It never retries an accepted write.
 
 ### Files and commands: limits, times and trace ID
@@ -301,6 +301,57 @@ up: `growcodes workflow subtasks create <leaseId> --file subtasks.json` and
 `growcodes workflow subtasks list <leaseId>` (the agents use the MCP tools `grow_create_subtasks`
 and `grow_list_subtasks`). Give a sub-task an `agentRole` when the instructions name a role for its
 worker (for example `project-build-developer`), so Grow can ask for that role's effort.
+
+### Keep claimed jobs alive
+
+A claimed job needs a life signal every minute or so, else Grow gives it back. One command does that for all
+jobs of a project. Start it once in the background; it prints nothing until it ends:
+
+```sh
+growcodes workflow heartbeat <leaseId> <leaseId> --loop --progress-file progress.json
+growcodes workflow heartbeat <leaseId> --message "Built 3 of 5 pages"   # one life signal now
+growcodes workflow held                                                 # the jobs this connection holds
+```
+
+For more jobs start it again with all lease ids: the new one takes the place of the old one. The life signal
+of a sub-task also counts for its parent job. The time between two signals comes from the claim; for a job
+that was claimed in another way it is 20 s (`--interval <seconds>` changes it).
+
+The loop ends by itself, with one line, when
+
+- all jobs ended or are lost,
+- the app that started it is gone (the first program above the shells),
+- there was no sign of work for 30 minutes (`--no-work-minutes`), so that a stopped agent does not look alive.
+  Signs of work are: the progress file changed; another `growcodes` command worked on one of the jobs or in the
+  project on this computer; Grow saw a tool call for a job, also over MCP, or a life signal of its sub-tasks; a
+  job waits for an answer of the project owner.
+
+It keeps trying while Grow restarts or the network is away, and waits as long as Grow asks (HTTP 429). Exit
+code `1` means that a job was lost or that there was no sign of work.
+
+The progress file shows the owner what you do and the sub-steps of a unit. It has the shape of `progress` in the
+MCP tool `grow_heartbeat_node`, and the loop sends it when it changed:
+
+```json
+{
+  "message": "Checking the Progress Dashboard",
+  "unitKey": "unit-03",
+  "items": [
+    { "key": "audit-features", "state": "done" },
+    { "key": "security", "state": "running", "detail": "Roles" }
+  ]
+}
+```
+
+States are `pending`, `running`, `done`, `failed`, `skipped` and `blocked`. For several jobs or units write a
+list of such reports, each with the `leaseId` of its job. A mistake in the file is reported and not sent.
+
+These commands work for jobs that this sign-in of `growcodes` holds (also through `growcodes mcp`). An app that
+is connected to the remote MCP server has a sign-in of its own; it keeps its jobs alive with the MCP tool
+`grow_heartbeat_nodes`.
+
+`workflow held` shows project, step, sub-tasks, last life signal and time left. A new chat goes on with such a
+job without a claim: send a life signal, then read `workflow instructions <leaseId>`.
 
 ### Ask the project owner
 
