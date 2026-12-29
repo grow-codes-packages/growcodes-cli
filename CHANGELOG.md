@@ -6,6 +6,12 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+### Added
+
+- Skills pack 1.13.0 teaches connected AI apps to find project tests with `grow_list_project_tests` and
+  link them to a feature with `grow_set_feature_tests` during a claimed job. These tools require a Grow
+  release that supports feature test links.
+
 ## [0.10.0] - 2026-12-29
 
 ### Added

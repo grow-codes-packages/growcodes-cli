@@ -52,7 +52,8 @@ projects and scopes this connection may use, and the access status. If access is
 | Product specification                                   | `grow_get_specification`                                | `growcodes spec get`                                |
 | How complete the specification is (score, gaps)         | `grow_review_specification`                             | `growcodes spec review`                             |
 | Features and their specs                                | `grow_list_features`, `grow_get_feature`                | `growcodes features`, `growcodes features get <id>` |
-| Memory, comments and pictures of a feature              | `grow_get_feature_context`                              |                                                     |
+| Memory, comments, pictures and linked tests             | `grow_get_feature_context`                              |                                                     |
+| Project tests by ID, name and type                      | `grow_list_project_tests`                               |                                                     |
 | Older comments, one picture as an image                 | `grow_list_feature_comments`, `grow_view_feature_image` |                                                     |
 | All files of a feature, the text of one                 | `grow_list_feature_files`, `grow_read_feature_file`     |                                                     |
 | A PDF, zip, video or other file in the workspace        | `grow_save_feature_file`                                |                                                     |
@@ -76,6 +77,8 @@ Read only what the task needs; lists can be large, so use filters and pagination
   state of a feature, one call per picture, before you set it to `done` (see {{skill:grow-implement-code}}).
 - `grow_attach_feature_file`: attach any other file up to 100 MB from the sandbox or a stack service, for example
   a report or a recording. `grow_remove_feature_file` removes only files this connection added.
+- During a claimed job, use `grow_set_feature_tests` with your live `leaseId` to replace the tests linked
+  to a feature. Read `linkedTests` first and keep all links that still apply (see {{skill:grow-implement-code}}).
 - `grow_update_feature_memory`, `grow_add_feature_comment`: after work on a feature, bring its lasting
   knowledge up to date and say what you did and checked (see {{skill:grow-implement-code}}). Read
   `grow_get_feature_context` before you start.

@@ -793,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 67);
+    assert.equal(source.tools.tools.length, 69);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -1044,6 +1044,31 @@ describe('files of a feature (GRO-3447)', () => {
   });
 });
 
+describe('project tests linked to a feature', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+
+  it('lists both tools in order and teaches both skills to use them', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    const start = names.indexOf('grow_update_feature_memory') + 1;
+    const tools = ['grow_list_project_tests', 'grow_set_feature_tests'];
+    assert.deepEqual(names.slice(start, start + tools.length), tools);
+    for (const name of ['grow-implement-code', 'grow-project-basics'])
+      for (const tool of tools)
+        assert.ok(skill(name).body.includes(`\`${tool}\``), `${name}: ${tool}`);
+  });
+
+  it('requires a live lease and explains how to preserve or clear links', () => {
+    const code = flat(skill('grow-implement-code').body);
+    assert.match(code, /check `linkedTests` in `grow_get_feature_context`/);
+    assert.match(code, /Pass `nextCursor` as `cursor` until it is null/);
+    assert.match(code, /live lease held by this connection/);
+    assert.match(code, /`projectId`, `featureId`, `leaseId` and `testIds`/);
+    assert.match(code, /complete list in display order/);
+    assert.match(code, /100 distinct test IDs from this project/);
+    assert.match(code, /Sending `\[\]` clears every link/);
+  });
+});
+
 describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes listen', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
   const NEW_TOOLS = [
@@ -1055,7 +1080,8 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-20, -16), NEW_TOOLS);
+    const end = names.indexOf('grow_attach_feature_image');
+    assert.deepEqual(names.slice(end - NEW_TOOLS.length, end), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);

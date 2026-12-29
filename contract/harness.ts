@@ -458,6 +458,8 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_remove_feature_file',
   'grow_get_feature_context',
   'grow_update_feature_memory',
+  'grow_list_project_tests',
+  'grow_set_feature_tests',
   'grow_list_feature_comments',
   'grow_add_feature_comment',
   'grow_ask_owner',
