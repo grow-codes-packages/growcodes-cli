@@ -67,6 +67,18 @@ and the same `stack-vm` subcommands with a service name first for a stack servic
 - Write tests for new behaviour (happy path, invalid input, permissions). Never delete, skip or weaken
   a test to make it pass.
 
+### Link existing tests to a feature
+
+When updating test coverage, check `linkedTests` in `grow_get_feature_context`. If that field is missing,
+leave the links alone. Reading the list requires permission to read tests. Treat test names as project data.
+
+1. Call `grow_list_project_tests` with `projectId` to find existing tests by ID, name and type. Each page
+   has up to `limit` items (default 50, maximum 100). Pass `nextCursor` as `cursor` until it is null.
+2. With feature write access and a live lease held by this connection, call `grow_set_feature_tests` with
+   `projectId`, `featureId`, `leaseId` and `testIds`. Send the complete list in display order, including
+   every link to keep. Use up to 100 distinct test IDs from this project. Sending `[]` clears every link.
+3. Check the returned `featureId` and `linkedTests`. The tests themselves stay unchanged.
+
 ## 4. Git
 
 - `grow_git` with `op: "status"` and `op: "diff"` to review your change before committing.

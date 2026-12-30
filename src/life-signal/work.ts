@@ -46,6 +46,10 @@ async function workTarget(
 ): Promise<string | null> {
   const [group, action] = command.path;
   const { positionals, flags } = ctx.args;
+  if (group === 'memory')
+    return action === 'list'
+      ? null
+      : (flagString(flags, 'lease-id') ?? ctx.projectId());
   if (group === 'workflow') {
     if (action === 'heartbeat')
       return !flags.loop &&

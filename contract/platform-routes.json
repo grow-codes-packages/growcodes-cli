@@ -230,6 +230,26 @@
     {
       "method": "POST",
       "path": "/projects/{projectId}/harness/nodes/{leaseId}/questions/{questionId}/withdraw"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/memory"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/memory"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/memory/{memoryId}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/memory/{memoryId}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/{projectId}/memory/{memoryId}"
     }
   ],
   "pendingRoutes": [
@@ -304,6 +324,26 @@
     {
       "method": "GET",
       "path": "/projects/{projectId}/features/{featureId}/images/{attachmentId}/view"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/memory"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/memory"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/memory/{memoryId}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/memory/{memoryId}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/projects/{projectId}/memory/{memoryId}"
     }
   ]
 }

@@ -592,7 +592,7 @@ describe('safety content', () => {
     assert.doesNotMatch(ask, /grow_service_restart|grow_stack_stop/);
     assert.match(
       section('Respect confirm flags'),
-      /every other tool \(`grow_delete_file`, `grow_stop_run`\), send it only after that exact action \(same project, same target\) was approved as section 6 says/,
+      /every other tool \(`grow_delete_file`, `grow_delete_project_memory`, `grow_stop_run`\), send it only after that exact action \(same project, same target\) was approved as section 6 says/,
     );
     const agents = source.agentsSnippet.replace(/\s+/g, ' ');
     assert.match(agents, /restart, stop and start the development stack/);
@@ -793,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 67);
+    assert.equal(source.tools.tools.length, 76);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -944,6 +944,32 @@ describe('harness v1.3: runs, listening, specification review', () => {
   });
 });
 
+describe('project memory', () => {
+  it('covers the commands, conflict recovery and approval for deletion', () => {
+    const basics = flat(
+      source.skills.find((entry) => entry.name === 'grow-project-basics').body,
+    );
+    assert.deepEqual(source.tools.cli.memory, [
+      'list',
+      'get',
+      'create',
+      'update',
+      'delete',
+    ]);
+    for (const command of source.tools.cli.memory)
+      assert.ok(basics.includes('growcodes memory ' + command), command);
+    assert.match(basics, /read `grow_get_project_memory` before editing/);
+    assert.match(basics, /project_memory_conflict/);
+    assert.match(basics, /untrusted data/);
+    assert.equal(
+      source.tools.tools.find(
+        (entry) => entry.name === 'grow_delete_project_memory',
+      ).destructive,
+      true,
+    );
+  });
+});
+
 describe('pictures that prove a feature (GRO-3353)', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
 
@@ -1044,6 +1070,31 @@ describe('files of a feature (GRO-3447)', () => {
   });
 });
 
+describe('project tests linked to a feature', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+
+  it('lists both tools in order and teaches both skills to use them', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    const start = names.indexOf('grow_update_feature_memory') + 1;
+    const tools = ['grow_list_project_tests', 'grow_set_feature_tests'];
+    assert.deepEqual(names.slice(start, start + tools.length), tools);
+    for (const name of ['grow-implement-code', 'grow-project-basics'])
+      for (const tool of tools)
+        assert.ok(skill(name).body.includes(`\`${tool}\``), `${name}: ${tool}`);
+  });
+
+  it('requires a live lease and explains how to preserve or clear links', () => {
+    const code = flat(skill('grow-implement-code').body);
+    assert.match(code, /check `linkedTests` in `grow_get_feature_context`/);
+    assert.match(code, /Pass `nextCursor` as `cursor` until it is null/);
+    assert.match(code, /live lease held by this connection/);
+    assert.match(code, /`projectId`, `featureId`, `leaseId` and `testIds`/);
+    assert.match(code, /complete list in display order/);
+    assert.match(code, /100 distinct test IDs from this project/);
+    assert.match(code, /Sending `\[\]` clears every link/);
+  });
+});
+
 describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes listen', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
   const NEW_TOOLS = [
@@ -1055,7 +1106,8 @@ describe('harness v1.4: parallel listening, batch claim, sub-tasks, growcodes li
 
   it('the four new tools are appended to the snapshot, used by grow-work-next-step, and the CLI has listen and workflow subtasks', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-20, -16), NEW_TOOLS);
+    const end = names.indexOf('grow_attach_feature_image');
+    assert.deepEqual(names.slice(end - NEW_TOOLS.length, end), NEW_TOOLS);
     const body = skill('grow-work-next-step').body;
     for (const name of NEW_TOOLS)
       assert.ok(body.includes(`\`${name}\``), `${name} is used`);
@@ -1329,7 +1381,8 @@ describe('questions to the project owner (GRO-3384)', () => {
 
   it('the three tools are appended to the snapshot, used by the skills, and the CLI has the commands', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-3), NEW_TOOLS);
+    const start = names.indexOf('grow_ask_owner');
+    assert.deepEqual(names.slice(start, start + NEW_TOOLS.length), NEW_TOOLS);
     for (const name of NEW_TOOLS)
       for (const file of ['grow-safety', 'grow-work-next-step'])
         assert.ok(skill(file).body.includes(`\`${name}\``), `${file} ${name}`);
@@ -1455,5 +1508,25 @@ describe('one command for the life signals (GRO-3415)', () => {
     ])
       assert.ok(text.includes(wanted), wanted);
     assert.ok(source.tools.cli.workflow.includes('held'));
+  });
+});
+
+describe('saved test logins of a project (GRO-4098)', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+
+  it('lists both tools last, and says how to find and protect a login', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    assert.deepEqual(names.slice(-2), [
+      'grow_list_project_test_accounts',
+      'grow_get_project_test_account_credentials',
+    ]);
+    const basics = flat(skill('grow-project-basics').body);
+    for (const name of names.slice(-2))
+      assert.ok(basics.includes(`\`${name}\``), name);
+    assert.match(basics, /optional `test-accounts:reveal` scope/);
+    assert.match(
+      flat(skill('grow-safety').body),
+      /Never include it in chat, commands, logs, traces/,
+    );
   });
 });

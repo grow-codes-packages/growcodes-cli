@@ -10,6 +10,7 @@ import { doctorCommands } from './doctor.js';
 import { featureNoteCommands } from './feature-notes.js';
 import { listenCommands } from './listen.js';
 import { mcpCommands } from './mcp.js';
+import { projectMemoryCommands } from './project-memory.js';
 import { projectCommands } from './project.js';
 import { setupCommands } from './setup.js';
 import { stackCommands } from './stack.js';
@@ -25,6 +26,7 @@ export const COMMANDS: readonly CommandDef[] = [
   ...authCommands,
   ...projectCommands,
   ...featureNoteCommands,
+  ...projectMemoryCommands,
   ...stackCommands,
   ...workspaceCommands,
   ...workflowCommands,
@@ -42,7 +44,10 @@ export const COMMANDS: readonly CommandDef[] = [
 /** Help sections: title → first command word. */
 const SECTIONS: Array<[string, string[]]> = [
   ['Account', ['login', 'logout', 'whoami', 'use', 'config']],
-  ['Project', ['projects', 'status', 'spec', 'features', 'plan', 'logo']],
+  [
+    'Project',
+    ['projects', 'status', 'spec', 'features', 'plan', 'logo', 'memory'],
+  ],
   ['Stack', ['stack', 'services', 'logs', 'stack-vm']],
   ['Sandbox workspace', ['workspace']],
   ['Workflows', ['workflow', 'listen']],

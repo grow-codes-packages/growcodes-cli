@@ -6,6 +6,19 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
+### Added
+
+- `memory list`, `memory get`, `memory create`, `memory update` and `memory delete` let people and agents
+  share project notes, images and videos. Edits and deletions check the version that was read. These
+  commands need a Grow release with Project Memory (GRO-3496).
+- Skills pack 1.14.0 teaches connected AI apps to read, save and safely update shared Project Memory, to find
+  project tests with `grow_list_project_tests` and link them to a feature with `grow_set_feature_tests`
+  during a claimed job (GRO-3511), and to use saved test logins of the project with
+  `grow_list_project_test_accounts` and `grow_get_project_test_account_credentials` (GRO-4098). These tools
+  need Grow 2.1.0 or later.
+
 ## [0.10.0] - 2026-12-29
 
 ### Added
