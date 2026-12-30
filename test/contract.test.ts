@@ -74,11 +74,11 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.SpecificationReview>().toEqualTypeOf<contract.SpecificationReview>();
   });
 
-  it('lists the 72 public MCP tools with the project memory operations before owner questions', () => {
-    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(72);
-    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(72);
+  it('lists the 76 public MCP tools with the test account tools last', () => {
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(76);
+    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(76);
     expect(contract.HARNESS_MCP_TOOL_NAMES[0]).toBe('grow_prepare_harness');
-    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-29)).toEqual([
+    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-33)).toEqual([
       'grow_list_runs',
       'grow_stop_run',
       'grow_wait_for_work',
@@ -98,6 +98,8 @@ describe('wire types mirror the vendored harness contract', () => {
       'grow_remove_feature_file',
       'grow_get_feature_context',
       'grow_update_feature_memory',
+      'grow_list_project_tests',
+      'grow_set_feature_tests',
       'grow_list_feature_comments',
       'grow_add_feature_comment',
       'grow_list_project_memories',
@@ -108,6 +110,8 @@ describe('wire types mirror the vendored harness contract', () => {
       'grow_ask_owner',
       'grow_get_owner_answers',
       'grow_withdraw_owner_question',
+      'grow_list_project_test_accounts',
+      'grow_get_project_test_account_credentials',
     ]);
   });
 

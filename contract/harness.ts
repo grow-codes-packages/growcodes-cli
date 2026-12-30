@@ -458,6 +458,8 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_remove_feature_file',
   'grow_get_feature_context',
   'grow_update_feature_memory',
+  'grow_list_project_tests',
+  'grow_set_feature_tests',
   'grow_list_feature_comments',
   'grow_add_feature_comment',
   'grow_list_project_memories',
@@ -468,6 +470,8 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_ask_owner',
   'grow_get_owner_answers',
   'grow_withdraw_owner_question',
+  'grow_list_project_test_accounts',
+  'grow_get_project_test_account_credentials',
 ] as const;
 
 /** One public Grow MCP tool name. */

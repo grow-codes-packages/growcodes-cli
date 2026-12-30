@@ -1,9 +1,9 @@
 ---
 name: grow-project-basics
-description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, Project Memory, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
+description: 'Start here for any Grow Codes project task. Explains Grow Codes projects, how to check access with grow_whoami, find and read a project (status, Project Memory, test accounts, specification and its review, features, plan, system design, database schema, tickets, runs), update the specification, features and logo, stop a run, read tool outputs, and the growcodes CLI equivalents.'
 ---
 
-<!-- Grow Codes skills pack v1.13.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
+<!-- Grow Codes skills pack v1.14.0. Generated from skills/src/skills/grow-project-basics.md by skills/scripts/build.mjs: edit the source, then run node skills/scripts/build.mjs. -->
 
 # Grow Codes project basics
 
@@ -54,7 +54,8 @@ projects and scopes this connection may use, and the access status. If access is
 | Product specification                                   | `grow_get_specification`                                | `growcodes spec get`                                |
 | How complete the specification is (score, gaps)         | `grow_review_specification`                             | `growcodes spec review`                             |
 | Features and their specs                                | `grow_list_features`, `grow_get_feature`                | `growcodes features`, `growcodes features get <id>` |
-| Memory, comments and pictures of a feature              | `grow_get_feature_context`                              |                                                     |
+| Memory, comments, pictures and linked tests             | `grow_get_feature_context`                              |                                                     |
+| Project tests by ID, name and type                      | `grow_list_project_tests`                               |                                                     |
 | Older comments, one picture as an image                 | `grow_list_feature_comments`, `grow_view_feature_image` |                                                     |
 | All files of a feature, the text of one                 | `grow_list_feature_files`, `grow_read_feature_file`     |                                                     |
 | A PDF, zip, video or other file in the workspace        | `grow_save_feature_file`                                |                                                     |
@@ -66,6 +67,17 @@ projects and scopes this connection may use, and the access status. If access is
 | Running and recent runs                                 | `grow_list_runs`                                        | `growcodes workflow runs --active`                  |
 
 Read only what the task needs; lists can be large, so use filters and pagination when the tool offers them.
+
+### Saved test accounts
+
+For testing the project app, call `grow_list_project_test_accounts` with `projectId` to find an
+account by email or product role. Use `page` and `limit` to page through the results. The list
+omits passwords. These MCP tools work without a running workflow, sandbox or stack.
+
+Only when you need to sign in, call `grow_get_project_test_account_credentials` with `projectId`
+and the chosen `accountId`. It returns that test password in plaintext to your AI app. The app
+needs the optional `test-accounts:reveal` scope and the connected user must be able to reveal
+test passwords in the project. Follow the handling rules in the `grow-safety` rule.
 
 ### Project Memory
 
@@ -97,6 +109,8 @@ video locally.
   state of a feature, one call per picture, before you set it to `done` (see the `grow-implement-code` skill).
 - `grow_attach_feature_file`: attach any other file up to 100 MB from the sandbox or a stack service, for example
   a report or a recording. `grow_remove_feature_file` removes only files this connection added.
+- During a claimed job, use `grow_set_feature_tests` with your live `leaseId` to replace the tests linked
+  to a feature. Read `linkedTests` first and keep all links that still apply (see the `grow-implement-code` skill).
 - `grow_update_feature_memory`, `grow_add_feature_comment`: after work on a feature, bring its lasting
   knowledge up to date and say what you did and checked (see the `grow-implement-code` skill). Read
   `grow_get_feature_context` before you start.
