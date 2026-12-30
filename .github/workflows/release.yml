@@ -1,7 +1,9 @@
 # Release of @grow-codes/cli on a version tag (vX.Y.Z = "version" in package.json).
 #
-#   npm                  npm publish --provenance (organization secret NPM_TOKEN; skipped with a
-#                        warning when the secret is not available to this repository)
+#   npm                  npm publish --provenance. With the variable NPM_TRUSTED_PUBLISHING=true npm
+#                        trusts this workflow itself (trusted publisher on npmjs.com, no key);
+#                        otherwise the organization secret NPM_TOKEN, which npm stops accepting on
+#                        2027-02-28. Skipped with a warning when neither is available.
 #   GitHub Releases      tarball, SHA256SUMS, latest.txt, install.sh, install.ps1, Homebrew/Scoop
 #                        manifests
 #   downloads.grow.codes R2 bucket grow-codes-downloads: cli/<version>/... (immutable), then
@@ -41,11 +43,12 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # GitHub release and its assets
-      id-token: write # npm provenance
+      id-token: write # npm provenance and trusted publishing
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       DOWNLOAD_BASE: https://downloads.grow.codes/cli
       HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+      NPM_TRUSTED: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' }}
       HAS_DOWNLOADS_R2: ${{ secrets.GROWCODES_DOWNLOADS_R2_ACCESS_KEY_ID != '' && secrets.GROWCODES_DOWNLOADS_R2_SECRET_ACCESS_KEY != '' }}
     steps:
       - name: Checkout
@@ -106,13 +109,17 @@ jobs:
       - name: Publish to npm
         shell: bash
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # Without the key a wrong trusted publisher fails here instead of falling back unnoticed.
+          NODE_AUTH_TOKEN: ${{ vars.NPM_TRUSTED_PUBLISHING != 'true' && secrets.NPM_TOKEN || '' }}
         run: |
           set -euo pipefail
-          if [ "$HAS_NPM_TOKEN" != "true" ]; then
-            echo "::warning title=npm publish skipped::NPM_TOKEN is not available to this repository; @grow-codes/cli@$VERSION was not published to npm."
+          if [ "$NPM_TRUSTED" != "true" ] && [ "$HAS_NPM_TOKEN" != "true" ]; then
+            echo "::warning title=npm publish skipped::Neither NPM_TRUSTED_PUBLISHING nor NPM_TOKEN is available to this repository; @grow-codes/cli@$VERSION was not published to npm."
             exit 0
           fi
+          # Trusted publishing needs npm 11.5.1 or newer.
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)" \
+            || npm install -g npm@11
           if npm view "@grow-codes/cli@$VERSION" version >/dev/null 2>&1; then
             echo "::notice::@grow-codes/cli@$VERSION is already on npm"
             exit 0
