@@ -793,7 +793,7 @@ describe('harness v1.3: runs, listening, specification review', () => {
       assert.ok(allText.includes(`\`${name}\``), `${name} is used by a skill`);
     }
     assert.equal(tools.get('grow_stop_run').destructive, true);
-    assert.equal(source.tools.tools.length, 76);
+    assert.equal(source.tools.tools.length, 89);
     for (const sub of ['runs', 'stop', 'wait'])
       assert.ok(source.tools.cli.workflow.includes(sub), `workflow ${sub}`);
     assert.ok(source.tools.cli.spec.includes('review'));
@@ -1514,19 +1514,67 @@ describe('one command for the life signals (GRO-3415)', () => {
 describe('saved test logins of a project (GRO-4098)', () => {
   const skill = (name) => source.skills.find((entry) => entry.name === name);
 
-  it('lists both tools last, and says how to find and protect a login', () => {
+  it('lists both tools in order, and says how to find and protect a login', () => {
     const names = source.tools.tools.map((tool) => tool.name);
-    assert.deepEqual(names.slice(-2), [
+    const start = names.indexOf('grow_list_project_test_accounts');
+    assert.ok(start >= 0);
+    assert.deepEqual(names.slice(start, start + 2), [
       'grow_list_project_test_accounts',
       'grow_get_project_test_account_credentials',
     ]);
     const basics = flat(skill('grow-project-basics').body);
-    for (const name of names.slice(-2))
+    for (const name of names.slice(start, start + 2))
       assert.ok(basics.includes(`\`${name}\``), name);
     assert.match(basics, /optional `test-accounts:reveal` scope/);
     assert.match(
       flat(skill('grow-safety').body),
       /Never include it in chat, commands, logs, traces/,
     );
+  });
+});
+
+describe('advertising suite (GRO-4220)', () => {
+  const skill = (name) => source.skills.find((entry) => entry.name === name);
+  const ADS_TOOLS = [
+    'grow_ads_list_platforms',
+    'grow_ads_get_overview',
+    'grow_ads_query_metrics',
+    'grow_ads_estimate_costs',
+    'grow_ads_get_attribution',
+    'grow_ads_list_campaigns',
+    'grow_ads_get_campaign',
+    'grow_ads_create_campaign_draft',
+    'grow_ads_preview_campaign',
+    'grow_ads_update_campaign',
+    'grow_ads_request_launch',
+    'grow_ads_generate_creative',
+    'grow_ads_get_approval_status',
+  ];
+
+  it('lists all 13 grow_ads_* tools last, marks launch destructive, and covers CLI subcommands', () => {
+    const names = source.tools.tools.map((tool) => tool.name);
+    assert.deepEqual(names.slice(-13), ADS_TOOLS);
+    const launch = source.tools.tools.find(
+      (tool) => tool.name === 'grow_ads_request_launch',
+    );
+    assert.equal(launch.destructive, true);
+    assert.deepEqual(source.tools.cli.ads, [
+      'platforms',
+      'overview',
+      'metrics',
+      'estimate',
+      'campaigns',
+      'draft',
+      'creative',
+      'launch',
+      'attribution',
+      'approval',
+    ]);
+    const adsSkill = skill('grow-advertising');
+    assert.ok(adsSkill, 'grow-advertising skill exists');
+    for (const name of ADS_TOOLS)
+      assert.ok(adsSkill.body.includes(`\`${name}\``), name);
+    assert.match(flat(adsSkill.body), /PAUSED/);
+    assert.match(flat(adsSkill.body), /advertising_spend_cap_exceeded/);
   });
 });

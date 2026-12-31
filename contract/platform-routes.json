@@ -250,6 +250,58 @@
     {
       "method": "DELETE",
       "path": "/projects/{projectId}/memory/{memoryId}"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/platforms"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/overview"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/metrics/query"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/cost-estimates"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/campaigns"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/campaigns"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}/preview"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/creatives/generate"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/attribution"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/approvals/{approvalId}"
     }
   ],
   "pendingRoutes": [
@@ -344,6 +396,58 @@
     {
       "method": "DELETE",
       "path": "/projects/{projectId}/memory/{memoryId}"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/platforms"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/overview"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/metrics/query"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/cost-estimates"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/campaigns"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/campaigns"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}/preview"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/campaigns/{campaignId}/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/projects/{projectId}/advertising/creatives/generate"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/attribution"
+    },
+    {
+      "method": "GET",
+      "path": "/projects/{projectId}/advertising/approvals/{approvalId}"
     }
   ]
 }

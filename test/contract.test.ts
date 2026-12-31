@@ -74,11 +74,11 @@ describe('wire types mirror the vendored harness contract', () => {
     expectTypeOf<local.SpecificationReview>().toEqualTypeOf<contract.SpecificationReview>();
   });
 
-  it('lists the 76 public MCP tools with the test account tools last', () => {
-    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(76);
-    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(76);
+  it('lists the 89 public MCP tools with the advertising tools last', () => {
+    expect(contract.HARNESS_MCP_TOOL_NAMES).toHaveLength(89);
+    expect(new Set(contract.HARNESS_MCP_TOOL_NAMES).size).toBe(89);
     expect(contract.HARNESS_MCP_TOOL_NAMES[0]).toBe('grow_prepare_harness');
-    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-33)).toEqual([
+    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-46, -13)).toEqual([
       'grow_list_runs',
       'grow_stop_run',
       'grow_wait_for_work',
@@ -112,6 +112,21 @@ describe('wire types mirror the vendored harness contract', () => {
       'grow_withdraw_owner_question',
       'grow_list_project_test_accounts',
       'grow_get_project_test_account_credentials',
+    ]);
+    expect(contract.HARNESS_MCP_TOOL_NAMES.slice(-13)).toEqual([
+      'grow_ads_list_platforms',
+      'grow_ads_get_overview',
+      'grow_ads_query_metrics',
+      'grow_ads_estimate_costs',
+      'grow_ads_get_attribution',
+      'grow_ads_list_campaigns',
+      'grow_ads_get_campaign',
+      'grow_ads_create_campaign_draft',
+      'grow_ads_preview_campaign',
+      'grow_ads_update_campaign',
+      'grow_ads_request_launch',
+      'grow_ads_generate_creative',
+      'grow_ads_get_approval_status',
     ]);
   });
 

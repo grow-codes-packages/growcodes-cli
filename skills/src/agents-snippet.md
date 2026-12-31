@@ -12,8 +12,9 @@ the `growcodes` CLI. The Grow Codes skills pack v{{version}} is installed.
   submit workflow nodes; listening mode with `grow_wait_for_work`, working every waiting lease in
   parallel; swarm sub-tasks; `growcodes listen` for up to 20 jobs at once; stopping a run with
   `grow_stop_run`), `grow-system-design`, `grow-database-design`, `grow-implement-code`,
-  `grow-frontend-design` (design, page patterns and screenshot review for a project's UI) or
-  `grow-stack-ops`.
+  `grow-frontend-design` (design, page patterns and screenshot review for a project's UI),
+  `grow-advertising` (safe multi-platform ad analytics, cost estimates, paused drafts, AI creatives
+  and owner-approved launch requests) or `grow-stack-ops`.
 - **While you work on a Grow step, never ask the project owner in your own chat**: the owner is not there.
   Ask every question about the project and every approval with `grow_ask_owner`; it shows in the question
   box of User Panel, on every page of the project. Finish what does not depend on the answer, then call `grow_get_owner_answers`

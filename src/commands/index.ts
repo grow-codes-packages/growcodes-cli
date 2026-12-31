@@ -3,6 +3,7 @@
  */
 import { GLOBAL_FLAGS, type FlagSpec } from '../args.js';
 import { VERSION } from '../version.js';
+import { adsCommands } from './ads.js';
 import { authCommands } from './auth.js';
 import { configCommands } from './config.js';
 import { connectCommands } from './connect.js';
@@ -27,6 +28,7 @@ export const COMMANDS: readonly CommandDef[] = [
   ...projectCommands,
   ...featureNoteCommands,
   ...projectMemoryCommands,
+  ...adsCommands,
   ...stackCommands,
   ...workspaceCommands,
   ...workflowCommands,
@@ -48,6 +50,7 @@ const SECTIONS: Array<[string, string[]]> = [
     'Project',
     ['projects', 'status', 'spec', 'features', 'plan', 'logo', 'memory'],
   ],
+  ['Advertising', ['ads']],
   ['Stack', ['stack', 'services', 'logs', 'stack-vm']],
   ['Sandbox workspace', ['workspace']],
   ['Workflows', ['workflow', 'listen']],

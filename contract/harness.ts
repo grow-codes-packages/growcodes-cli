@@ -472,6 +472,19 @@ export const HARNESS_MCP_TOOL_NAMES = [
   'grow_withdraw_owner_question',
   'grow_list_project_test_accounts',
   'grow_get_project_test_account_credentials',
+  'grow_ads_list_platforms',
+  'grow_ads_get_overview',
+  'grow_ads_query_metrics',
+  'grow_ads_estimate_costs',
+  'grow_ads_get_attribution',
+  'grow_ads_list_campaigns',
+  'grow_ads_get_campaign',
+  'grow_ads_create_campaign_draft',
+  'grow_ads_preview_campaign',
+  'grow_ads_update_campaign',
+  'grow_ads_request_launch',
+  'grow_ads_generate_creative',
+  'grow_ads_get_approval_status',
 ] as const;
 
 /** One public Grow MCP tool name. */
