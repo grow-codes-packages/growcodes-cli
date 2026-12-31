@@ -1,6 +1,6 @@
 {
   "$comment": "Snapshot of the public Grow MCP surface and the growcodes CLI commands that the skills may reference. cli maps a command to its subcommands: [] = no subcommands (positional arguments allowed), \"\" in the list = the bare command is valid too. schemaVersion must equal ../VERSION: the pack is released with the same version as the MCP tool schemas.",
-  "schemaVersion": "1.14.0",
+  "schemaVersion": "1.15.0",
   "tools": [
     {
       "name": "grow_prepare_harness",
@@ -310,6 +310,59 @@
     {
       "name": "grow_get_project_test_account_credentials",
       "group": "project"
+    },
+    {
+      "name": "grow_ads_list_platforms",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_get_overview",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_query_metrics",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_estimate_costs",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_get_attribution",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_list_campaigns",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_get_campaign",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_create_campaign_draft",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_preview_campaign",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_update_campaign",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_request_launch",
+      "group": "advertising",
+      "destructive": true
+    },
+    {
+      "name": "grow_ads_generate_creative",
+      "group": "advertising"
+    },
+    {
+      "name": "grow_ads_get_approval_status",
+      "group": "advertising"
     }
   ],
   "prompts": [
@@ -397,6 +450,18 @@
     "setup": [],
     "doctor": [],
     "update": [],
-    "memory": ["list", "get", "create", "update", "delete"]
+    "memory": ["list", "get", "create", "update", "delete"],
+    "ads": [
+      "platforms",
+      "overview",
+      "metrics",
+      "estimate",
+      "campaigns",
+      "draft",
+      "creative",
+      "launch",
+      "attribution",
+      "approval"
+    ]
   }
 }
