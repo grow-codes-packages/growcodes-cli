@@ -9,14 +9,19 @@ import {
   leadingWords,
   parseArgs,
 } from './args.js';
+import { adsCommands } from './commands/ads.js';
 import {
-  COMMANDS,
+  COMMANDS as BASE_COMMANDS,
   commandHelp,
-  generalHelp,
-  groupHelp,
-  resolveCommand,
+  generalHelp as baseGeneralHelp,
+  groupHelp as baseGroupHelp,
+  resolveCommand as baseResolveCommand,
 } from './commands/index.js';
-import type { CommandContext, SettingSource } from './commands/types.js';
+import type {
+  CommandContext,
+  CommandDef,
+  SettingSource,
+} from './commands/types.js';
 import { ConfigStore } from './config-store.js';
 import { DEFAULT_API_URL, DEFAULT_MCP_URL, ENV } from './constants.js';
 import { CliError, EXIT_CODES, usageError } from './errors.js';
@@ -29,7 +34,67 @@ import { AuthSession } from './session.js';
 import { TokenStore } from './token-store.js';
 import { VERSION } from './version.js';
 
-export { COMMANDS };
+/** Every command including advertising subcommands. */
+export const COMMANDS: readonly CommandDef[] = [
+  ...BASE_COMMANDS,
+  ...adsCommands,
+];
+
+/**
+ * Resolves a command across base commands and advertising commands.
+ *
+ * @param words - Leading positional words.
+ */
+function resolveCommand(words: readonly string[]): {
+  command: CommandDef | null;
+  group: string | null;
+} {
+  const base = baseResolveCommand(words);
+  if (base.command || base.group) return base;
+  for (let depth = Math.min(words.length, 2); depth >= 1; depth--) {
+    const key = words.slice(0, depth).join(' ');
+    const command = adsCommands.find((c) => c.path.join(' ') === key);
+    if (command) return { command, group: null };
+  }
+  const first = words[0];
+  const group =
+    first && adsCommands.some((c) => c.path[0] === first) ? first : null;
+  return { command: null, group };
+}
+
+/**
+ * Renders group help for base groups and `ads`.
+ *
+ * @param group - First command word.
+ */
+function groupHelp(group: string): string {
+  if (group !== 'ads') return baseGroupHelp(group);
+  const width = Math.max(...adsCommands.map((c) => c.usage.length));
+  return [
+    'Commands of growcodes ads:',
+    '',
+    ...adsCommands.map(
+      (c) => `  growcodes ${c.usage.padEnd(Math.min(width, 60))}  ${c.summary}`,
+    ),
+    '',
+    'Run `growcodes ads <command> --help` for details.',
+  ].join('\n');
+}
+
+/**
+ * Renders general help including the Advertising section.
+ */
+function generalHelp(): string {
+  const base = baseGeneralHelp();
+  const adsLines = [
+    'Advertising:',
+    ...adsCommands.map((c) => `  ${c.path.join(' ').padEnd(30)} ${c.summary}`),
+  ].join('\n');
+  const marker = '\n\nGlobal options:';
+  return base.includes(marker)
+    ? base.replace(marker, `\n\n${adsLines}${marker}`)
+    : `${base}\n\n${adsLines}`;
+}
 
 /**
  * Runs the CLI.
